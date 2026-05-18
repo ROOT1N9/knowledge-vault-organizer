@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
 
@@ -28,6 +29,43 @@ def run(command: list[str]) -> str:
             + proc.stderr
         )
     return proc.stdout
+
+
+def write_local_ocr_adapter(root: Path) -> Path:
+    adapter = root / "local_ocr_adapter.py"
+    adapter.write_text(
+        textwrap.dedent(
+            r'''
+            #!/usr/bin/env python3
+            from __future__ import annotations
+
+            import argparse
+            from pathlib import Path
+
+            TEXT_BY_NAME = {
+                "scan001.png": "Aufenthaltstitel visa application residence permit appointment passport insurance 签证 居留 申请",
+                "IMG_2334.png": "Graduation diploma degree certificate transcript 毕业证 学位证 学历证书",
+                "DSC_0007.png": "Registration photo certificate portrait headshot 登记照 证件照",
+                "unknown-empty.png": "",
+            }
+
+            parser = argparse.ArgumentParser()
+            parser.add_argument("--input", required=True)
+            parser.add_argument("--output", required=True)
+            parser.add_argument("--langs", default="eng")
+            parser.add_argument("--reason", default="")
+            args = parser.parse_args()
+
+            text = TEXT_BY_NAME.get(Path(args.input).name, "")
+            Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.output).write_text(text, encoding="utf-8")
+            '''
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    adapter.chmod(0o755)
+    return adapter
 
 
 def make_fixture(root: Path) -> tuple[Path, Path]:
@@ -87,6 +125,67 @@ def read_manifest(vault: Path) -> dict[str, dict[str, str]]:
 def assert_contains(value: str, needle: str, label: str) -> None:
     if needle not in value:
         raise AssertionError(f"{label}: expected `{needle}` in `{value}`")
+
+
+def run_ingest(ingest: Path, source: Path, vault: Path, knowledge_folder: str, extra: list[str]) -> str:
+    command = [
+        sys.executable,
+        str(ingest),
+        "--source",
+        str(source),
+        "--vault",
+        str(vault),
+        "--knowledge-folder",
+        knowledge_folder,
+        *extra,
+    ]
+    return run(command)
+
+
+def scenario_root(temp: Path, name: str) -> tuple[Path, Path]:
+    source = temp / name / "source"
+    vault = temp / name / "vault"
+    vault.mkdir(parents=True)
+    return source, vault
+
+
+def read_manifest_for(vault: Path, knowledge_folder: str) -> dict[str, dict[str, str]]:
+    manifest = vault / knowledge_folder / "90_系统" / "完整文件清单.csv"
+    if not manifest.exists():
+        raise AssertionError(f"Manifest was not written: {manifest}")
+    with manifest.open(newline="", encoding="utf-8") as fh:
+        return {row["relative_path"]: row for row in csv.DictReader(fh)}
+
+
+def scenario_local_ocr_before_review(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "local-ocr-before-review")
+    adapter = write_local_ocr_adapter(temp)
+
+    for name in ["scan001.png", "IMG_2334.png", "DSC_0007.png"]:
+        path = source / "Inbox" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture-image-bytes")
+
+    extra = [
+        "--ocr",
+        "auto",
+        "--ocr-backend",
+        "local",
+        "--local-ocr-command",
+        f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+        "--confirmed",
+    ]
+    run_ingest(ingest, source, vault, "KVO_Local_OCR", extra)
+
+    rows = read_manifest_for(vault, "KVO_Local_OCR")
+    assert_contains(rows["Inbox/scan001.png"]["topic"], "签证居留", "OCR visa topic")
+    assert_contains(rows["Inbox/IMG_2334.png"]["topic"], "学历证书", "OCR diploma topic")
+    assert_contains(rows["Inbox/DSC_0007.png"]["topic"], "登记照", "OCR photo topic")
+    for rel in ["Inbox/scan001.png", "Inbox/IMG_2334.png", "Inbox/DSC_0007.png"]:
+        if rows[rel]["topic"] == "需要确认":
+            raise AssertionError(f"{rel}: OCR content was clear but file was sent to 需要确认")
+        if rows[rel]["ocr_status"] != "ok":
+            raise AssertionError(f"{rel}: expected local OCR status ok, got {rows[rel]['ocr_status']}")
 
 
 def main() -> int:
@@ -149,6 +248,8 @@ def main() -> int:
         personas = [persona["name"] for persona in state.get("profile", {}).get("personas", [])]
         if not {"学生/课程学习者", "求职/职业发展"}.intersection(personas):
             raise AssertionError(f"Expected useful personas in profile, got: {personas}")
+
+        scenario_local_ocr_before_review(temp, ingest)
 
         print("[PASS] knowledge-vault-organizer smoke test")
         print(f"Fixture: {temp}")
