@@ -183,5 +183,5 @@ Use `--rebuild` only when the user wants to regenerate the knowledge folder from
 - `scripts/kb_ingest.py` is the main deterministic importer.
 - `scripts/smoke_test.py` is the fast one-command regression test for profile inference and classification precision.
 - `scripts/ocr_worker.js` is a local OCR helper using `tesseract.js` when available.
-- For agents without local OCR language data or network access, local OCR may fail cleanly and queue the file for vision-model handling.
+- For agents without local OCR language data or network access, local OCR should fail cleanly and leave the file unresolved with a clear `需要确认` reason. Queue or hand off to vision only when the user explicitly accepts hybrid or external fallback handling.
 - For Claude/Codex portability, keep extra dependencies optional and prefer graceful degradation with clear queue/status output.
