@@ -1104,7 +1104,16 @@ def local_ocr_unresolved_reason(item: FileItem) -> str:
     status = item.ocr.get("status", "skipped")
     error = item.ocr.get("error") or "no usable OCR text"
     if backend == "local":
+        fallback = item.ocr.get("fallback_backend")
+        fallback_status = item.ocr.get("fallback_status")
+        if fallback:
+            return (
+                f"Local OCR did not produce usable text: status={status}; error={error}; "
+                f"fallback={fallback}/{fallback_status or 'unknown'}"
+            )
         return f"Local OCR did not produce usable text: status={status}; error={error}"
+    if backend == "vision" and status in {"queued", "planned", "error", "empty"}:
+        return f"Vision OCR did not produce usable text: status={status}; error={error}"
     return ""
 
 
@@ -1462,6 +1471,14 @@ def maybe_ocr(item: FileItem, extracted_text: str, extract_meta: dict[str, Any],
             result = run_local_ocr(item, langs, args)
             ocr_info.update(status=result.get("status", "error"), confidence=result.get("confidence"), error=result.get("error") or "")
             text = result.get("text") or ""
+            low_conf = isinstance(result.get("confidence"), (int, float)) and float(result["confidence"]) < args.ocr_min_confidence
+            if args.ocr_backend == "hybrid" and (not text or low_conf):
+                fallback_reason = "local-empty" if not text else "local-low-confidence"
+                vision_cache = out / "90_系统" / "ocr_cache" / cache_name(item, "vision.txt")
+                ocr_info["fallback_backend"] = "vision"
+                ocr_info["fallback_status"] = "queued"
+                ocr_info["fallback_error"] = "preview-only"
+                queue.append(vision_queue_entry(item, langs, fallback_reason, vision_cache))
             if text:
                 return text, ocr_info
             return extracted_text, ocr_info
@@ -1531,6 +1548,18 @@ def copy_or_link(item: FileItem, source: Path, out: Path, args: argparse.Namespa
         shutil.copy2(item.path, target)
 
 
+def should_reuse_previous_processing(prev: dict[str, Any], args: argparse.Namespace, cached_text: str) -> bool:
+    ocr = dict(prev.get("ocr", {}))
+    if args.ocr == "off" or not ocr.get("needed"):
+        return True
+    if cached_text.strip():
+        return True
+    status = str(ocr.get("status", "skipped"))
+    if args.ocr_backend in {"local", "hybrid"} and status != "ok":
+        return False
+    return True
+
+
 def process_items(items: list[FileItem], source: Path, out: Path, previous_state: dict[str, Any], taxonomy_topics: list[dict[str, Any]], args: argparse.Namespace, dry: bool) -> tuple[list[FileItem], list[dict[str, Any]], dict[str, int], dict[str, Any]]:
     previous_files = previous_state.get("files", {}) if previous_state else {}
     queue: list[dict[str, Any]] = []
@@ -1550,13 +1579,20 @@ def process_items(items: list[FileItem], source: Path, out: Path, previous_state
             stats["unchanged"] += 1
 
         if prev and not item.changed and not args.rebuild:
+            cached_text = ""
+            cached_ocr = dict(prev.get("ocr", {}))
+            cache = cached_ocr.get("cache")
+            if cache and Path(cache).exists():
+                cached_text = Path(cache).read_text(encoding="utf-8", errors="replace")
+            if not should_reuse_previous_processing(prev, args, cached_text):
+                prev = None
+
+        if prev and not item.changed and not args.rebuild:
             item.summary = prev.get("summary", "")
             item.keywords = list(prev.get("keywords", []))
             item.text_source = prev.get("text_source", "cached")
             item.ocr = dict(prev.get("ocr", {}))
-            cache = item.ocr.get("cache")
-            if cache and Path(cache).exists():
-                item.text = Path(cache).read_text(encoding="utf-8", errors="replace")
+            item.text = cached_text
             item.document_role = prev.get("document_role", "")
             continue
 

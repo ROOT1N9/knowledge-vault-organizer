@@ -225,6 +225,77 @@ def scenario_default_ocr_backend_is_local(temp: Path, ingest: Path) -> None:
         raise AssertionError(f"Expected default local OCR status ok, got {row['ocr_status']}")
 
 
+def scenario_default_local_refreshes_old_vision_cache(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "default-local-refreshes-old-vision-cache")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "GoodNotes" / "scan001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Refresh_Old_Vision",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "vision",
+            "--confirmed",
+        ],
+    )
+    old_state = read_state_for(vault, "KVO_Refresh_Old_Vision")
+    old_ocr = old_state["files"]["GoodNotes/scan001.png"]["ocr"]
+    if old_ocr["backend"] != "vision" or old_ocr["status"] != "queued":
+        raise AssertionError(f"Expected old run to create queued vision state, got {old_ocr}")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Refresh_Old_Vision",
+        [
+            "--ocr",
+            "auto",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    row = read_manifest_for(vault, "KVO_Refresh_Old_Vision")["GoodNotes/scan001.png"]
+    state = read_state_for(vault, "KVO_Refresh_Old_Vision")
+    ocr = state["files"]["GoodNotes/scan001.png"]["ocr"]
+    assert_contains(row["topic"], "签证居留", "refreshed local OCR topic")
+    if ocr["backend"] != "local" or ocr["status"] != "ok":
+        raise AssertionError(f"Expected default local rerun to refresh old queued vision OCR, got {ocr}")
+
+
+def scenario_hybrid_preview_plans_fallback(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "hybrid-preview-plans-fallback")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "Inbox" / "unknown-empty.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+
+    preview = run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Hybrid_Preview",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "hybrid",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--classification-preview",
+        ],
+    )
+    assert_contains(preview, "Vision/handwriting queue planned: 1", "hybrid preview fallback queue")
+
+
 def scenario_review_only_after_local_failure(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "review-only-after-local-failure")
     adapter = write_local_ocr_adapter(temp)
@@ -383,6 +454,8 @@ def main() -> int:
 
         scenario_local_ocr_before_review(temp, ingest)
         scenario_default_ocr_backend_is_local(temp, ingest)
+        scenario_default_local_refreshes_old_vision_cache(temp, ingest)
+        scenario_hybrid_preview_plans_fallback(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
         scenario_conflicting_evidence_fallback(temp, ingest)
         scenario_custom_taxonomy(temp, ingest)
