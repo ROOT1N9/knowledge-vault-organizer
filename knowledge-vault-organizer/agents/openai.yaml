@@ -1,0 +1,6 @@
+interface:
+  display_name: "Knowledge Vault Organizer"
+  short_description: "Build Obsidian vaults from messy folders"
+  default_prompt: "Use $knowledge-vault-organizer to organize this folder into my Obsidian vault with incremental OCR-aware indexing."
+policy:
+  allow_implicit_invocation: true

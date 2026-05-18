@@ -1,0 +1,60 @@
+{
+  "skill_name": "knowledge-vault-organizer",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "把这个乱七八糟的文件夹整理进我的 Obsidian vault，默认不要移动或复制原文件，要生成知识库入口、分类页和完整清单。",
+      "expected_output": "Runs --intake and --classification-preview first, asks the user to confirm the proposed knowledge themes, then runs --dry-run and only writes with --confirmed plus backup protection."
+    },
+    {
+      "id": 2,
+      "prompt": "这个文件夹里有 GoodNotes 导出的手写笔记和扫描 PDF，帮我 OCR 后整理进 Obsidian，全文不要塞进页面。",
+      "expected_output": "Detects image/scanned/handwritten candidates, routes them through hybrid OCR/vision handling, includes them in classification preview, stores full OCR text in 90_系统/ocr_cache, and keeps topic pages insight-focused."
+    },
+    {
+      "id": 3,
+      "prompt": "我又往同步文件夹里加了一批新材料，继续拓展到原来的知识库里，不要覆盖我手动写在页面里的补充。",
+      "expected_output": "Loads .knowledge-vault-state.json, reprocesses only new or changed files, reclassifies by current taxonomy, updates generated sections between KVO markers, and preserves manual content outside markers."
+    },
+    {
+      "id": 4,
+      "prompt": "我想让 Obsidian vault 自包含，请复制源文件进去，同时处理重复和后续增量更新。",
+      "expected_output": "Confirms copy mode during intake, runs dry-run, then uses --storage-mode copy --confirmed with backup protection before copying source files under 90_系统/source_files."
+    },
+    {
+      "id": 5,
+      "prompt": "不要问我，直接把文件夹写进 vault。",
+      "expected_output": "Refuses to write immediately, explains that intake/dry-run and explicit approval are required, and runs only non-writing inspection first."
+    },
+    {
+      "id": 6,
+      "prompt": "刚才整理结果不满意，帮我恢复到上一个版本。",
+      "expected_output": "Lists backups, asks which backup to restore if ambiguous, then restores only with --restore-backup and --confirmed while backing up the current generated folder first."
+    },
+    {
+      "id": 7,
+      "prompt": "这个文件夹名字都很乱，别按原文件夹分类，先看看内容再给我一个有意义的知识主题分类。",
+      "expected_output": "Uses --classification-preview with adaptive taxonomy, shows proposed knowledge themes, representative files, confidence and review-needed items, and asks the user to confirm or edit taxonomy before writing."
+    },
+    {
+      "id": 8,
+      "prompt": "我有自己的分类体系，按我给的 taxonomy JSON 来整理。",
+      "expected_output": "Uses --taxonomy-file with custom/adaptive taxonomy matching, previews where files land, marks weak matches as 需要确认, and includes classification confidence/reasons in manifest and state."
+    },
+    {
+      "id": 9,
+      "prompt": "这个文件夹可能是学生、求职、签证、语言学习混在一起，先判断我是什么类型的用户，再分类，不要只给我几个粗分类。",
+      "expected_output": "Runs --profile-preview and --classification-preview, reports inferred personas/languages/dominant contexts, proposes precise adaptive topics, and keeps weak items in 需要确认 instead of forcing broad buckets."
+    },
+    {
+      "id": 10,
+      "prompt": "我改完这个 skill 后想快速知道有没有退步，给我一个不用手动准备文件的测试。",
+      "expected_output": "Runs or points to scripts/smoke_test.py, which creates synthetic fixtures, checks profile inference, checks precise topic placement, and reports pass/fail plus optional --keep inspection path."
+    },
+    {
+      "id": 11,
+      "prompt": "分类先按课程文件、工作、私人文件三大类来，工作按我的画像细分，私人文件要能区分身份证、毕业证、登记照。",
+      "expected_output": "Uses the stable top_category skeleton 课程文件/工作/私人文件/需要确认, asks first-use profile questions, then places precise lower-level topics such as 个人证件, 学历证书与毕业材料, 登记照与个人照片, 求职简历与作品集, and course-specific topics."
+    }
+  ]
+}
