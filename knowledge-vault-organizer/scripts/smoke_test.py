@@ -245,7 +245,7 @@ def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
                     {
                         "name": "移民与居留材料",
                         "description": "签证、居留许可、预约和保险材料。",
-                        "top_category": "私人文件",
+                        "top_category": "工作",
                         "domain": "admin",
                         "keywords": ["Aufenthaltstitel", "visa", "residence permit", "签证", "居留"],
                     },
@@ -277,7 +277,7 @@ def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
     rows = read_manifest_for(vault, "KVO_Custom")
     assert_contains(rows["Inbox/document-a.txt"]["topic"], "移民与居留材料", "custom admin topic")
     assert_contains(rows["Inbox/document-b.txt"]["topic"], "机器人课程材料", "custom course topic")
-    if rows["Inbox/document-a.txt"]["top_category"] != "私人文件":
+    if rows["Inbox/document-a.txt"]["top_category"] != "工作":
         raise AssertionError("Custom taxonomy top_category was not respected for admin material")
     if rows["Inbox/document-b.txt"]["top_category"] != "课程文件":
         raise AssertionError("Custom taxonomy top_category was not respected for course material")
