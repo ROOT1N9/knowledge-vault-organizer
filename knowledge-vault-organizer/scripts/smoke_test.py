@@ -188,6 +188,53 @@ def scenario_local_ocr_before_review(temp: Path, ingest: Path) -> None:
             raise AssertionError(f"{rel}: expected local OCR status ok, got {rows[rel]['ocr_status']}")
 
 
+def scenario_review_only_after_local_failure(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "review-only-after-local-failure")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "Inbox" / "unknown-empty.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Review_After_Failure",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "local",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    row = read_manifest_for(vault, "KVO_Review_After_Failure")["Inbox/unknown-empty.png"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected unresolved local OCR file to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "Local OCR", "review reason")
+
+
+def scenario_conflicting_evidence_fallback(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "conflicting-evidence-fallback")
+    write(
+        source / "Inbox" / "document-final.txt",
+        "Robotics Control lecture slides kinematics exam homework. Passport visa Aufenthaltstitel ID card residence permit application.",
+    )
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Conflict",
+        ["--ocr", "off", "--confirmed"],
+    )
+    row = read_manifest_for(vault, "KVO_Conflict")["Inbox/document-final.txt"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected conflicting evidence to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "Conflicting evidence", "conflict reason")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a deterministic smoke test for knowledge-vault-organizer.")
     parser.add_argument("--keep", action="store_true", help="Keep the temporary fixture folder for inspection.")
@@ -250,6 +297,8 @@ def main() -> int:
             raise AssertionError(f"Expected useful personas in profile, got: {personas}")
 
         scenario_local_ocr_before_review(temp, ingest)
+        scenario_review_only_after_local_failure(temp, ingest)
+        scenario_conflicting_evidence_fallback(temp, ingest)
 
         print("[PASS] knowledge-vault-organizer smoke test")
         print(f"Fixture: {temp}")
