@@ -1133,14 +1133,18 @@ def local_ocr_unresolved_reason(item: FileItem, args: argparse.Namespace) -> str
 def incompatible_topic_domains(first: dict[str, Any], second: dict[str, Any]) -> bool:
     first_domain = str(first.get("domain", ""))
     second_domain = str(second.get("domain", ""))
-    if not first_domain or not second_domain or first_domain == second_domain:
-        return False
     first_category = str(first.get("top_category", ""))
     second_category = str(second.get("top_category", ""))
     if not first_category:
+        if not first_domain:
+            return False
         first_category = top_category_for_domain(first_domain)
     if not second_category:
+        if not second_domain:
+            return False
         second_category = top_category_for_domain(second_domain)
+    if first_domain and second_domain and first_domain == second_domain and first_category == second_category:
+        return False
     return first_category != second_category and REVIEW_TOPIC not in {first_category, second_category}
 
 

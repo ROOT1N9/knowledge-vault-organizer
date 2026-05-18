@@ -160,6 +160,25 @@
         "custom topic names appear in the manifest",
         "custom top_category values are preserved"
       ]
+    },
+    {
+      "id": "custom-taxonomy-conflict-without-domains",
+      "prompt": "我的 taxonomy 只有自定义 top_category，没有 domain；如果一个文件同时强匹配两个不同大类，不要硬分。",
+      "fixture": "custom-taxonomy-conflict-without-domains",
+      "expected_behavior": [
+        "compares explicit custom top_category values even when domain is absent",
+        "uses 需要确认 for strong conflicting evidence across custom top categories",
+        "explains the conflicting custom topics"
+      ],
+      "forbidden_behavior": [
+        "skips conflict detection because custom taxonomy entries omit domain",
+        "forces equal evidence into the first custom topic",
+        "silently maps custom top_category values back to built-in categories"
+      ],
+      "assertions": [
+        "conflicting custom taxonomy files have topic 需要确认",
+        "classification_reason mentions Conflicting evidence"
+      ]
     }
   ]
 }

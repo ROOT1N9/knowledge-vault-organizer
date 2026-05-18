@@ -500,6 +500,47 @@ def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
         raise AssertionError("Custom taxonomy top_category was not respected for course material")
 
 
+def scenario_custom_taxonomy_conflict_without_domains(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "custom-taxonomy-conflict-without-domains")
+    taxonomy = temp / "custom_taxonomy_conflict.json"
+    taxonomy.write_text(
+        json.dumps(
+            {
+                "topics": [
+                    {
+                        "name": "Topic Alpha",
+                        "description": "Alpha category materials.",
+                        "top_category": "AlphaCat",
+                        "keywords": ["alpha-signal", "alpha-evidence"],
+                    },
+                    {
+                        "name": "Topic Beta",
+                        "description": "Beta category materials.",
+                        "top_category": "BetaCat",
+                        "keywords": ["beta-signal", "beta-evidence"],
+                    },
+                ]
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    write(source / "Inbox" / "mixed-custom.txt", "alpha-signal alpha-evidence beta-signal beta-evidence")
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Custom_Conflict",
+        ["--taxonomy-file", str(taxonomy), "--ocr", "off", "--confirmed"],
+    )
+    row = read_manifest_for(vault, "KVO_Custom_Conflict")["Inbox/mixed-custom.txt"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected conflicting custom top categories to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "Conflicting evidence", "custom taxonomy conflict reason")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a deterministic smoke test for knowledge-vault-organizer.")
     parser.add_argument("--keep", action="store_true", help="Keep the temporary fixture folder for inspection.")
@@ -571,6 +612,7 @@ def main() -> int:
         scenario_low_confidence_local_ocr_requires_review(temp, ingest)
         scenario_empty_vision_fallback_does_not_rescue_low_confidence_ocr(temp, ingest)
         scenario_custom_taxonomy(temp, ingest)
+        scenario_custom_taxonomy_conflict_without_domains(temp, ingest)
 
         print("[PASS] knowledge-vault-organizer smoke test")
         print(f"Fixture: {temp}")
