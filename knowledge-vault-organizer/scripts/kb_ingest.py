@@ -1204,13 +1204,13 @@ def should_ocr(item: FileItem, text: str, meta: dict[str, Any], args: argparse.N
 def choose_backend(item: FileItem, reason: str, args: argparse.Namespace) -> tuple[str, str]:
     if args.ocr_backend == "vision":
         return "vision", "backend-forced-vision"
+    if args.ocr_backend == "local":
+        return "local", reason
     handwriting = args.handwriting == "force" or (args.handwriting == "auto" and has_handwriting_hint(item.rel))
     if handwriting:
         return "vision", "handwriting-or-complex-layout"
     if item.ext not in LOCAL_IMAGE_EXTS and item.ext != "pdf":
         return "vision", "unsupported-local-format"
-    if args.ocr_backend == "local":
-        return "local", reason
     return "local", reason
 
 
@@ -1231,7 +1231,27 @@ def find_node(explicit: str | None) -> str | None:
     return None
 
 
+def run_local_ocr_command(input_path: Path, langs: str, reason: str, args: argparse.Namespace, temp_dir: Path) -> dict[str, Any]:
+    out_txt = temp_dir / f"{hashlib.sha1(str(input_path).encode()).hexdigest()}-local-command.txt"
+    formatted = args.local_ocr_command.format(input=str(input_path), output=str(out_txt), langs=langs, reason=reason)
+    command = shlex.split(formatted)
+    try:
+        proc = subprocess.run(command, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=args.ocr_timeout_ms / 1000)
+    except Exception as exc:
+        return {"status": "error", "text": "", "confidence": None, "error": str(exc)}
+    if proc.returncode != 0:
+        return {"status": "error", "text": "", "confidence": None, "error": proc.stderr.strip() or proc.stdout.strip() or f"exit-{proc.returncode}"}
+    if not out_txt.exists():
+        return {"status": "error", "text": "", "confidence": None, "error": "local-ocr-command-produced-no-output"}
+    text = out_txt.read_text(encoding="utf-8", errors="replace")
+    if not text.strip():
+        return {"status": "empty", "text": "", "confidence": 0.0, "error": "local-ocr-command-produced-empty-output"}
+    return {"status": "ok", "text": text, "confidence": 95.0, "error": None}
+
+
 def local_ocr_image(image: Path, langs: str, args: argparse.Namespace, temp_dir: Path) -> dict[str, Any]:
+    if args.local_ocr_command:
+        return run_local_ocr_command(image, langs, "local-command", args, temp_dir)
     node = find_node(args.node)
     if not node:
         return {"status": "error", "text": "", "confidence": None, "error": "node-not-found"}
@@ -1347,6 +1367,13 @@ def maybe_ocr(item: FileItem, extracted_text: str, extract_meta: dict[str, Any],
     ocr_info["cache"] = cache_path.as_posix()
 
     if dry:
+        if backend == "local":
+            result = run_local_ocr(item, langs, args)
+            ocr_info.update(status=result.get("status", "error"), confidence=result.get("confidence"), error=result.get("error") or "")
+            text = result.get("text") or ""
+            if text:
+                return text, ocr_info
+            return extracted_text, ocr_info
         ocr_info["status"] = "planned"
         if backend == "vision":
             queue.append(vision_queue_entry(item, langs, backend_reason, cache_path))
@@ -2059,6 +2086,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--ocr", choices=["off", "auto", "force"], default="auto", help="OCR behavior.")
     parser.add_argument("--ocr-backend", choices=["hybrid", "local", "vision"], default="hybrid", help="OCR backend routing.")
     parser.add_argument("--ocr-languages", default="auto", help="Tesseract language list or auto.")
+    parser.add_argument("--local-ocr-command", help="Local OCR command template using {input}, {output}, {langs}, and {reason}. The command must write recognized text to {output}.")
     parser.add_argument("--handwriting", choices=["off", "auto", "force"], default="auto", help="Route handwriting candidates to vision.")
     parser.add_argument("--intake", action="store_true", help="Inspect source/vault and print questions/recommended defaults without writing.")
     parser.add_argument("--profile-preview", action="store_true", help="Infer user profile, languages, dominant contexts, and suggested topics without writing.")
