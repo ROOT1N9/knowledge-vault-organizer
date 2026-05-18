@@ -71,7 +71,7 @@ python scripts/kb_ingest.py \
   --storage-mode index \
   --summary-depth content \
   --ocr auto \
-  --ocr-backend hybrid \
+  --ocr-backend local \
   --ocr-languages auto \
   --handwriting auto \
   --taxonomy-mode adaptive \
@@ -88,7 +88,7 @@ python scripts/kb_ingest.py \
   --storage-mode index \
   --summary-depth content \
   --ocr auto \
-  --ocr-backend hybrid \
+  --ocr-backend local \
   --ocr-languages auto \
   --handwriting auto \
   --taxonomy-mode adaptive \
@@ -110,8 +110,8 @@ python scripts/kb_ingest.py \
 - Use `--ocr-backend local` when privacy is the priority. Use `--ocr-backend hybrid` only when the user accepts local OCR plus queued or configured fallback handling.
 - Use `--ocr auto` for normal imports. It OCRs images and scanned PDFs, skips text-rich PDFs and documents, and records OCR status in state.
 - Use `--ocr force` when the user wants OCR attempted even if text extraction already found text.
-- Use `--ocr-backend hybrid` by default. Local OCR handles printed scans; handwriting, low-confidence OCR, unsupported formats, and complex layouts go to the vision queue or `--vision-command`.
-- Use `--handwriting auto` by default. Paths containing hints such as `GoodNotes`, `handwritten`, `scan`, `扫描`, `手写`, or `笔记` are routed to the vision backend.
+- With `--ocr-backend local`, local OCR handles images and rendered scan pages; handwriting or unsupported formats stay unresolved with clear reasons unless the user opts into a fallback.
+- Use `--handwriting auto` by default to flag paths containing hints such as `GoodNotes`, `handwritten`, `scan`, `扫描`, `手写`, or `笔记`; do not route them to external vision unless the user explicitly allows hybrid or a `--vision-command`.
 - Full OCR text belongs in `90_系统/ocr_cache/*.txt`; topic pages should contain summaries, keywords, status, and short excerpts only.
 
 Read `references/ocr.md` when tuning backend behavior, language selection, confidence thresholds, or vision-model handoff.
