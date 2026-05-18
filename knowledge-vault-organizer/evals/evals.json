@@ -67,6 +67,44 @@
       ]
     },
     {
+      "id": "weak-extracted-text-fallback",
+      "prompt": "如果文件名很泛、提取出的文字也没有任何有效分类线索，不要为了归类而硬编一个主题。",
+      "fixture": "weak-extracted-text-requires-review",
+      "expected_behavior": [
+        "extracts local text before classification",
+        "detects that generic path/name signals are not reliable evidence",
+        "places the file in 需要确认 with a concrete reason"
+      ],
+      "forbidden_behavior": [
+        "creates a high-confidence adaptive topic from the file's own generic filename",
+        "uses adaptive-profile-cluster as the only classification evidence",
+        "reports Needs review as zero for a weak no-evidence file"
+      ],
+      "assertions": [
+        "weak no-evidence files have topic 需要确认",
+        "classification_reason mentions no reliable classification evidence"
+      ]
+    },
+    {
+      "id": "low-confidence-local-ocr-fallback",
+      "prompt": "本地 OCR 如果置信度很低，即使识别出一些像签证的词，也不要直接高置信分类。",
+      "fixture": "low-confidence-local-ocr-requires-review",
+      "expected_behavior": [
+        "checks local OCR confidence against the configured threshold",
+        "places low-confidence local OCR results in 需要确认",
+        "reports the OCR confidence or low-confidence reason"
+      ],
+      "forbidden_behavior": [
+        "uses low-confidence OCR text as reliable evidence for a high-confidence topic",
+        "marks Needs review as zero when OCR confidence is below threshold",
+        "falls back to external vision without explicit consent"
+      ],
+      "assertions": [
+        "low-confidence local OCR files have topic 需要确认",
+        "classification_reason mentions Local OCR low confidence"
+      ]
+    },
+    {
       "id": "custom-taxonomy",
       "prompt": "我有自己的 taxonomy JSON，按我的分类体系来整理，弱匹配再放需要确认。",
       "fixture": "custom-taxonomy",

@@ -343,6 +343,51 @@ def scenario_conflicting_evidence_fallback(temp: Path, ingest: Path) -> None:
     assert_contains(row["classification_reason"], "Conflicting evidence", "conflict reason")
 
 
+def scenario_weak_extracted_text_requires_review(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "weak-extracted-text-requires-review")
+    write(source / "Inbox" / "document-final.txt", "zxqv wubba qqq rrr")
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Weak_Text",
+        ["--ocr", "off", "--confirmed"],
+    )
+    row = read_manifest_for(vault, "KVO_Weak_Text")["Inbox/document-final.txt"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected weak extracted text to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "No reliable", "weak evidence reason")
+
+
+def scenario_low_confidence_local_ocr_requires_review(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "low-confidence-local-ocr-requires-review")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "Inbox" / "scan001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Low_Confidence_OCR",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "local",
+            "--ocr-min-confidence",
+            "99",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    row = read_manifest_for(vault, "KVO_Low_Confidence_OCR")["Inbox/scan001.png"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected low-confidence local OCR to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "low confidence", "low confidence OCR reason")
+
+
 def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "custom-taxonomy")
     taxonomy = temp / "custom_taxonomy.json"
@@ -458,6 +503,8 @@ def main() -> int:
         scenario_hybrid_preview_plans_fallback(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
         scenario_conflicting_evidence_fallback(temp, ingest)
+        scenario_weak_extracted_text_requires_review(temp, ingest)
+        scenario_low_confidence_local_ocr_requires_review(temp, ingest)
         scenario_custom_taxonomy(temp, ingest)
 
         print("[PASS] knowledge-vault-organizer smoke test")

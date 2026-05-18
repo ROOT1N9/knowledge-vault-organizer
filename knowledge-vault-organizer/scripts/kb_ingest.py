@@ -1048,7 +1048,11 @@ def count_keyword_hits(text: str, keywords: list[str]) -> tuple[float, list[str]
         if not key:
             continue
         key_lower = key.lower()
-        count = lower.count(key_lower)
+        if re.fullmatch(r"[a-z0-9_+-]+(?:\s+[a-z0-9_+-]+)*", key_lower):
+            pattern = rf"(?<![a-z0-9_]){re.escape(key_lower)}(?![a-z0-9_])"
+            count = len(re.findall(pattern, lower))
+        else:
+            count = lower.count(key_lower)
         if count:
             hits.append(key)
             score += min(3, count)
@@ -1095,23 +1099,32 @@ def mark_review(item: FileItem, confidence: float, reason: str) -> None:
     item.classification_reason = reason
 
 
-def local_ocr_unresolved_reason(item: FileItem) -> str:
+def local_ocr_unresolved_reason(item: FileItem, args: argparse.Namespace) -> str:
     if not item.ocr.get("needed"):
-        return ""
-    if item.text.strip():
         return ""
     backend = item.ocr.get("backend", "none")
     status = item.ocr.get("status", "skipped")
     error = item.ocr.get("error") or "no usable OCR text"
+    confidence = item.ocr.get("confidence")
+    low_confidence = isinstance(confidence, (int, float)) and float(confidence) < args.ocr_min_confidence
     if backend == "local":
         fallback = item.ocr.get("fallback_backend")
         fallback_status = item.ocr.get("fallback_status")
+        if low_confidence and not (fallback == "vision" and fallback_status == "ok" and item.text.strip()):
+            details = f"confidence={float(confidence):.1f}; threshold={args.ocr_min_confidence:.1f}"
+            if fallback:
+                details += f"; fallback={fallback}/{fallback_status or 'unknown'}"
+            return f"Local OCR low confidence: {details}"
+        if item.text.strip():
+            return ""
         if fallback:
             return (
                 f"Local OCR did not produce usable text: status={status}; error={error}; "
                 f"fallback={fallback}/{fallback_status or 'unknown'}"
             )
         return f"Local OCR did not produce usable text: status={status}; error={error}"
+    if item.text.strip():
+        return ""
     if backend == "vision" and status in {"queued", "planned", "error", "empty"}:
         return f"Vision OCR did not produce usable text: status={status}; error={error}"
     return ""
@@ -1185,7 +1198,7 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     text = item.text or item.summary
     role = classify_document_role(item.rel, text, item.ext, item.kind)
     item.document_role = role
-    unresolved_reason = local_ocr_unresolved_reason(item)
+    unresolved_reason = local_ocr_unresolved_reason(item, args)
     if unresolved_reason:
         mark_review(item, 0.18, unresolved_reason)
         return
@@ -1235,6 +1248,12 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     if best_topic is None or best_score <= 0:
         mark_review(item, 0.15, "No taxonomy keywords matched path, filename, summary, or extracted text.")
         return
+
+    if best_topic.get("dynamic") and best_topic.get("domain") == "general":
+        content_score, _ = count_keyword_hits(item.text[:8000], best_topic.get("keywords", []))
+        if content_score <= 0:
+            mark_review(item, 0.22, "No reliable classification evidence after local extraction/OCR; only generic path/name signals matched.")
+            return
 
     conflict_topics = [candidate for candidate in scored_topics if not candidate[1].get("dynamic")]
     if len(conflict_topics) < 2:

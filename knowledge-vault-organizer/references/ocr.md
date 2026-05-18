@@ -6,6 +6,7 @@ Use `local` by default:
 
 - Local OCR first for images and rendered scan pages.
 - If local OCR cannot read a file, keep it unresolved with a concrete `需要确认` reason.
+- If local OCR confidence is below `--ocr-min-confidence`, keep the file in `需要确认` unless an explicitly approved fallback returns usable text.
 - Do not queue vision work or run `--vision-command` unless the user explicitly accepts hybrid or external fallback handling for this run.
 
 Use `hybrid` only after the user accepts local OCR plus queued or configured fallback handling. Use `vision` only when the user explicitly wants external best-effort handwriting and layout understanding.
