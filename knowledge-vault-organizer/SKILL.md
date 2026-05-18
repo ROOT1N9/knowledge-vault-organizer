@@ -7,6 +7,8 @@ description: Build or update an Obsidian-first personal knowledge vault from mes
 
 Turn a messy source folder into a generated Obsidian knowledge layer. Default to preserving source files and creating Markdown notes, manifests, OCR caches, profile-aware classifications, and graph-friendly links in the target vault. Use a stable top-level taxonomy first, then adapt the lower levels to the user's life/work context.
 
+Core classification rule: unclear names are not enough reason to ask the user to classify files. First extract local content, run local OCR for images and scanned PDFs, and use that evidence for profile inference and classification. Put files into `需要确认` only after local analysis fails, returns low confidence, or produces conflicting evidence.
+
 Never write to a vault before completing an intake conversation and receiving explicit user approval.
 
 ## Workflow
@@ -39,6 +41,8 @@ python scripts/kb_ingest.py \
 ```
 
 5. Run a classification preview before any dry run or write. The preview must show the stable top-level categories plus precise lower-level themes. Prefer topics such as `Robotics Control 课程学习`, `求职简历与作品集`, `个人证件`, `学历证书与毕业材料`, `登记照与个人照片`, `签证居留与申请办理`, or `日语学习` when the evidence supports them.
+
+For weak paths or generic filenames such as `scan001`, `IMG_2334`, `document-final`, or `未命名`, do not stop at the filename. Use local extraction and local OCR evidence during preview before deciding whether the file belongs in a precise topic or `需要确认`.
 
 ```bash
 python scripts/kb_ingest.py \
@@ -102,6 +106,8 @@ python scripts/kb_ingest.py \
 
 ## OCR and Handwriting
 
+- Default to local-first OCR. Do not use cloud OCR, external vision adapters, or `--vision-command` unless the user explicitly allows it for this run.
+- Use `--ocr-backend local` when privacy is the priority. Use `--ocr-backend hybrid` only when the user accepts local OCR plus queued or configured fallback handling.
 - Use `--ocr auto` for normal imports. It OCRs images and scanned PDFs, skips text-rich PDFs and documents, and records OCR status in state.
 - Use `--ocr force` when the user wants OCR attempted even if text extraction already found text.
 - Use `--ocr-backend hybrid` by default. Local OCR handles printed scans; handwriting, low-confidence OCR, unsupported formats, and complex layouts go to the vision queue or `--vision-command`.
@@ -144,6 +150,8 @@ Read `references/obsidian.md` when modifying vault layout, wikilink behavior, gr
 - Avoid coarse one-size-fits-all buckets below that skeleton. A folder with robotics lectures and exams should become a robotics/course topic; ID card, diploma, profile photo, visa, rent, tax, CV, portfolio, Japanese, or medical materials should become their own precise lower-level themes.
 - Use `--classification-preview` before writing. Do not treat the preview as user approval; ask whether the proposed themes are useful.
 - Use `--taxonomy-file <json>` when the user has a preferred category system. Supported JSON may be `{"topics":[{"name":"...", "description":"...", "keywords":["..."], "subtopics":[...]}]}` or a simple topic-to-keywords object.
+- `需要确认` is a final fallback, not a bucket for messy filenames. A weak filename should trigger local extraction/OCR, not immediate user review.
+- If a file enters `需要确认`, the manifest must explain what local evidence was attempted and why it remained unresolved.
 - Low-confidence files go to `[[需要确认]]` with reasons instead of being silently forced into weak categories.
 - Generated topic pages should help the user decide where to start: topic description, why files were grouped, suggested first reads, OCR/handwriting materials, and review-needed files.
 
