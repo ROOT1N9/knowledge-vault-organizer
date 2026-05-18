@@ -181,7 +181,7 @@ PROFILE_DIMENSIONS = [
         "name": "跨国生活/行政办理",
         "keywords": [
             "visa", "passport", "miet", "rent", "contract", "antrag", "resident",
-            "residence", "insurance", "certificate", "transcript", "zeugnis",
+            "residence", "application", "aufenthalt", "insurance", "certificate", "transcript", "zeugnis",
             "noten", "签证", "护照", "居留", "租房", "合同", "申请", "保险",
             "证件", "证明", "成绩单", "学历",
         ],
@@ -320,6 +320,17 @@ DOMAIN_TOP_CATEGORY = {
     "visual_notes": TOP_CATEGORY_PRIVATE,
     "archive": TOP_CATEGORY_PRIVATE,
     "general": REVIEW_TOPIC,
+}
+
+BUILTIN_TOPIC_DOMAINS = {
+    "课程学习": "course",
+    "研究项目": "research",
+    "行政申请与证件": "admin",
+    "个人职业材料": "career",
+    "语言学习": "language",
+    "代码数据与实验": "code_data",
+    "手写扫描与灵感笔记": "visual_notes",
+    "归档包与待拆解材料": "archive",
 }
 
 UNIVERSAL_SUBTOPICS = [
@@ -970,6 +981,7 @@ def normalize_taxonomy(data: Any) -> list[dict[str, Any]]:
         if isinstance(raw, str):
             topics.append({"name": raw, "description": "", "keywords": [raw], "subtopics": []})
         elif isinstance(raw, dict) and raw.get("name"):
+            topic_name = str(raw["name"])
             keywords = raw.get("keywords", [])
             if isinstance(keywords, str):
                 keywords = [keywords]
@@ -986,14 +998,15 @@ def normalize_taxonomy(data: Any) -> list[dict[str, Any]]:
                         if isinstance(sub_keywords, str):
                             sub_keywords = [sub_keywords]
                         normalized_subtopics.append({"name": str(sub["name"]), "keywords": [str(k) for k in sub_keywords]})
+            fallback_domain = BUILTIN_TOPIC_DOMAINS.get(topic_name, "")
             topics.append(
                 {
-                    "name": str(raw["name"]),
+                    "name": topic_name,
                     "description": str(raw.get("description", "")),
                     "keywords": [str(k) for k in keywords],
                     "subtopics": normalized_subtopics,
-                    "top_category": str(raw.get("top_category", "")),
-                    "domain": str(raw.get("domain", "")),
+                    "top_category": str(raw.get("top_category", "")) or (top_category_for_domain(fallback_domain) if fallback_domain else ""),
+                    "domain": str(raw.get("domain", "")) or fallback_domain,
                 }
             )
     return topics
@@ -1059,6 +1072,58 @@ def classify_document_role(rel: str, text: str, ext: str, kind: str) -> str:
     return kind
 
 
+def mark_review(item: FileItem, confidence: float, reason: str) -> None:
+    item.topic = REVIEW_TOPIC
+    item.top_category = REVIEW_TOPIC
+    item.topic_description = TOPIC_DESCRIPTIONS[REVIEW_TOPIC]
+    item.subtopic = "需要人工确认"
+    item.classification_confidence = round(confidence, 2)
+    item.classification_reason = reason
+
+
+def local_ocr_unresolved_reason(item: FileItem) -> str:
+    if not item.ocr.get("needed"):
+        return ""
+    if item.text.strip():
+        return ""
+    backend = item.ocr.get("backend", "none")
+    status = item.ocr.get("status", "skipped")
+    error = item.ocr.get("error") or "no usable OCR text"
+    if backend == "local":
+        return f"Local OCR did not produce usable text: status={status}; error={error}"
+    return ""
+
+
+def incompatible_topic_domains(first: dict[str, Any], second: dict[str, Any]) -> bool:
+    first_domain = str(first.get("domain", ""))
+    second_domain = str(second.get("domain", ""))
+    if not first_domain or not second_domain or first_domain == second_domain:
+        return False
+    first_category = top_category_for_domain(first_domain)
+    second_category = top_category_for_domain(second_domain)
+    return first_category != second_category and REVIEW_TOPIC not in {first_category, second_category}
+
+
+def conflicting_domain_evidence(text: str) -> tuple[str, str, float, list[str], list[str]] | None:
+    domain_scores: list[tuple[float, str, list[str]]] = []
+    for domain, hints in DOMAIN_HINTS.items():
+        if domain == "general":
+            continue
+        score, hits = count_keyword_hits(text, hints.get("keywords", []))
+        if score > 0:
+            domain_scores.append((score, domain, hits))
+    domain_scores.sort(key=lambda candidate: candidate[0], reverse=True)
+    if len(domain_scores) < 2:
+        return None
+    top_score, top_domain, top_hits = domain_scores[0]
+    second_score, second_domain, second_hits = domain_scores[1]
+    first_category = top_category_for_domain(top_domain)
+    second_category = top_category_for_domain(second_domain)
+    if second_score >= top_score * 0.78 and first_category != second_category and REVIEW_TOPIC not in {first_category, second_category}:
+        return top_domain, second_domain, top_score, list(dict.fromkeys(top_hits)), list(dict.fromkeys(second_hits))
+    return None
+
+
 def choose_subtopic(topic: str, role: str, rel: str, text: str, taxonomy_topics: list[dict[str, Any]]) -> str:
     combined = f"{rel}\n{text[:3000]}"
     for profile in taxonomy_topics:
@@ -1113,6 +1178,10 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     text = item.text or item.summary
     role = classify_document_role(item.rel, text, item.ext, item.kind)
     item.document_role = role
+    unresolved_reason = local_ocr_unresolved_reason(item)
+    if unresolved_reason:
+        mark_review(item, 0.18, unresolved_reason)
+        return
 
     if args.taxonomy_mode == "folder":
         item.topic = item.folder_topic or REVIEW_TOPIC
@@ -1128,6 +1197,7 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     best_topic: dict[str, Any] | None = None
     best_score = 0.0
     best_hits: list[str] = []
+    scored_topics: list[tuple[float, dict[str, Any], list[str]]] = []
     for profile in taxonomy_topics:
         text_score, text_hits = count_keyword_hits(combined, profile.get("keywords", []))
         path_score, path_hits = count_keyword_hits(path_text, profile.get("keywords", []))
@@ -1147,30 +1217,48 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
         if profile["name"] == "手写扫描与灵感笔记" and (item.ext in IMAGE_EXTS or has_handwriting_hint(item.rel)):
             score += 2.5
             text_hits.append("visual/handwriting")
+        if score > 0:
+            scored_topics.append((score, profile, list(dict.fromkeys(path_hits + text_hits))))
         if score > best_score:
             best_topic = profile
             best_score = score
             best_hits = list(dict.fromkeys(path_hits + text_hits))
 
     if best_topic is None or best_score <= 0:
-        item.topic = REVIEW_TOPIC
-        item.top_category = REVIEW_TOPIC
-        item.topic_description = TOPIC_DESCRIPTIONS[REVIEW_TOPIC]
-        item.subtopic = "需要人工确认"
-        item.classification_confidence = 0.15
-        item.classification_reason = "No taxonomy keywords matched path, filename, summary, or extracted text."
+        mark_review(item, 0.15, "No taxonomy keywords matched path, filename, summary, or extracted text.")
+        return
+
+    scored_topics.sort(key=lambda candidate: candidate[0], reverse=True)
+    if len(scored_topics) >= 2:
+        top_score, top_profile, top_hits = scored_topics[0]
+        second_score, second_profile, second_hits = scored_topics[1]
+        if second_score >= top_score * 0.78 and incompatible_topic_domains(top_profile, second_profile):
+            mark_review(
+                item,
+                min(0.44, 0.2 + top_score / 20),
+                "Conflicting evidence between "
+                f"`{top_profile['name']}` ({', '.join(top_hits[:4]) or 'no hits'}) and "
+                f"`{second_profile['name']}` ({', '.join(second_hits[:4]) or 'no hits'}).",
+            )
+            return
+
+    domain_conflict = conflicting_domain_evidence(combined)
+    if domain_conflict:
+        top_domain, second_domain, top_score, top_hits, second_hits = domain_conflict
+        mark_review(
+            item,
+            min(0.44, 0.2 + top_score / 20),
+            "Conflicting evidence between "
+            f"`{DOMAIN_HINTS[top_domain]['suffix']}` ({', '.join(top_hits[:4]) or 'no hits'}) and "
+            f"`{DOMAIN_HINTS[second_domain]['suffix']}` ({', '.join(second_hits[:4]) or 'no hits'}).",
+        )
         return
 
     confidence = min(0.95, 0.25 + best_score / 12)
     if not text.strip() and item.ext not in CODE_DATA_EXTS | ARCHIVE_EXTS | IMAGE_EXTS:
         confidence = min(confidence, 0.42)
     if confidence < LOW_CONFIDENCE_THRESHOLD:
-        item.topic = REVIEW_TOPIC
-        item.top_category = REVIEW_TOPIC
-        item.topic_description = TOPIC_DESCRIPTIONS[REVIEW_TOPIC]
-        item.subtopic = "需要人工确认"
-        item.classification_confidence = round(confidence, 2)
-        item.classification_reason = f"Low confidence for `{best_topic['name']}`; weak signals: {', '.join(best_hits[:6]) or 'none'}."
+        mark_review(item, confidence, f"Low confidence for `{best_topic['name']}`; weak signals: {', '.join(best_hits[:6]) or 'none'}.")
         return
 
     item.topic = best_topic["name"]
