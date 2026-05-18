@@ -2,13 +2,13 @@
 
 ## Backend Policy
 
-Use `hybrid` by default:
+Use `local` by default:
 
-- Local OCR first for normal printed images and rendered scan pages.
-- Vision fallback for handwriting, low confidence, unsupported formats, and complex mixed-layout pages.
-- Queue vision work when no `--vision-command` is configured.
+- Local OCR first for images and rendered scan pages.
+- If local OCR cannot read a file, keep it unresolved with a concrete `需要确认` reason.
+- Do not queue vision work or run `--vision-command` unless the user explicitly accepts hybrid or external fallback handling for this run.
 
-Use `local` only when privacy/offline operation matters more than handwriting accuracy. Use `vision` when the user explicitly wants best-effort handwriting and layout understanding.
+Use `hybrid` only after the user accepts local OCR plus queued or configured fallback handling. Use `vision` only when the user explicitly wants external best-effort handwriting and layout understanding.
 
 ## OCR Detection
 
@@ -23,6 +23,8 @@ Treat these as handwriting or complex-layout candidates in `--handwriting auto`:
 - path hints: `GoodNotes`, `handwritten`, `whiteboard`, `scan`, `notebook`, `扫描`, `手写`, `笔记`, `草稿`, `白板`
 - local OCR confidence below the configured threshold
 - unsupported local OCR formats such as HEIC
+
+Handwriting hints should not bypass local OCR for supported image/PDF inputs. In local mode they remain local attempts; in hybrid mode they may be queued for fallback only after local OCR fails or returns low confidence.
 
 ## Language Selection
 
@@ -48,7 +50,7 @@ Example adapter shape:
 python vision_ocr_adapter.py --input "{input}" --output "{output}" --languages "{langs}"
 ```
 
-The Skill does not require a specific model provider. Codex or Claude can process queued items with available vision tools, then place full text in the referenced cache files and rerun the importer.
+The Skill does not require a specific model provider. Codex or Claude can process queued items with available vision tools only after user consent, then place full text in the referenced cache files and rerun the importer.
 
 ## Cache Policy
 

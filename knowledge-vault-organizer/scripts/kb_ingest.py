@@ -808,13 +808,27 @@ def top_category_for_domain(domain: str) -> str:
     return DOMAIN_TOP_CATEGORY.get(domain, REVIEW_TOPIC)
 
 
+def ordered_top_categories(category_counts: Counter[str]) -> list[str]:
+    ordered = [category for category in TOP_CATEGORIES if category != REVIEW_TOPIC and category_counts.get(category)]
+    ordered.extend(sorted(category for category in category_counts if category and category not in TOP_CATEGORIES))
+    if category_counts.get(REVIEW_TOPIC):
+        ordered.append(REVIEW_TOPIC)
+    return ordered
+
+
+def top_category_sort_key(category: str) -> tuple[int, str]:
+    if category == REVIEW_TOPIC:
+        return (len(TOP_CATEGORIES) + 1, "")
+    if category in TOP_CATEGORIES:
+        return (TOP_CATEGORIES.index(category), "")
+    return (len(TOP_CATEGORIES), category)
+
+
 def infer_top_category(item: FileItem, topic_profile: dict[str, Any] | None = None) -> str:
     if item.topic == REVIEW_TOPIC:
         return REVIEW_TOPIC
     if topic_profile and topic_profile.get("top_category"):
-        category = str(topic_profile["top_category"])
-        if category in TOP_CATEGORIES:
-            return category
+        return str(topic_profile["top_category"])
     if topic_profile and topic_profile.get("domain"):
         return top_category_for_domain(str(topic_profile["domain"]))
     domain, _ = domain_for_item(item)
@@ -1101,9 +1115,9 @@ def incompatible_topic_domains(first: dict[str, Any], second: dict[str, Any]) ->
         return False
     first_category = str(first.get("top_category", ""))
     second_category = str(second.get("top_category", ""))
-    if first_category not in TOP_CATEGORIES:
+    if not first_category:
         first_category = top_category_for_domain(first_domain)
-    if second_category not in TOP_CATEGORIES:
+    if not second_category:
         second_category = top_category_for_domain(second_domain)
     return first_category != second_category and REVIEW_TOPIC not in {first_category, second_category}
 
@@ -1270,12 +1284,11 @@ def choose_backend(item: FileItem, reason: str, args: argparse.Namespace) -> tup
         return "vision", "backend-forced-vision"
     if args.ocr_backend == "local":
         return "local", reason
-    handwriting = args.handwriting == "force" or (args.handwriting == "auto" and has_handwriting_hint(item.rel))
-    if handwriting:
-        return "vision", "handwriting-or-complex-layout"
-    if item.ext not in LOCAL_IMAGE_EXTS and item.ext != "pdf":
+    if item.ext in LOCAL_IMAGE_EXTS or item.ext == "pdf":
+        return "local", reason
+    if args.ocr_backend == "hybrid":
         return "vision", "unsupported-local-format"
-    return "local", reason
+    return "local", "unsupported-local-format"
 
 
 def find_node(explicit: str | None) -> str | None:
@@ -1662,7 +1675,7 @@ def build_home(items: list[FileItem], stats: dict[str, int], queue: list[dict[st
         "- 语言：" + "、".join(profile.get("languages", [])),
         "- 可能身份/场景：" + "、".join(persona["name"] for persona in profile.get("personas", [])[:4]) if profile.get("personas") else "- 可能身份/场景：未明显识别",
         "- 主要资料场景：" + "、".join(f"{context['name']} {context['count']}" for context in profile.get("dominant_contexts", [])[:5]),
-        "- 顶层分类：" + "、".join(f"{category} {category_counts[category]}" for category in TOP_CATEGORIES if category_counts.get(category)),
+        "- 顶层分类：" + "、".join(f"{category} {category_counts[category]}" for category in ordered_top_categories(category_counts)),
         "",
         "## 推荐入口",
         "",
@@ -1680,9 +1693,8 @@ def build_home(items: list[FileItem], stats: dict[str, int], queue: list[dict[st
         "## 顶层分类",
         "",
     ])
-    for category in TOP_CATEGORIES:
-        if category_counts.get(category):
-            auto.append(f"- {category}：{category_counts[category]} 个文件")
+    for category in ordered_top_categories(category_counts):
+        auto.append(f"- {category}：{category_counts[category]} 个文件")
     auto.extend([
         "",
         "## 主题",
@@ -1710,7 +1722,7 @@ def build_overview(items: list[FileItem]) -> str:
         "| 大类 | 主题 | 文件数 | 说明 | 平均置信度 | 需要确认 | 主要角色 |",
         "|---|---|---:|---|---:|---:|---|",
     ]
-    for topic, topic_items in sorted(by_topic.items(), key=lambda kv: (TOP_CATEGORIES.index(kv[1][0].top_category) if kv[1][0].top_category in TOP_CATEGORIES else 99, kv[0])):
+    for topic, topic_items in sorted(by_topic.items(), key=lambda kv: (top_category_sort_key(kv[1][0].top_category), kv[0])):
         roles = ", ".join(f"{role} {count}" for role, count in Counter(i.document_role or i.kind for i in topic_items).most_common(4))
         avg_conf = sum(i.classification_confidence for i in topic_items) / max(len(topic_items), 1)
         review_count = sum(1 for item in topic_items if item.topic == REVIEW_TOPIC or item.classification_confidence < LOW_CONFIDENCE_THRESHOLD)
@@ -2006,7 +2018,7 @@ def print_intake_report(args: argparse.Namespace) -> int:
     print("Recommended defaults:")
     print("- storage mode: index")
     print("- summary depth: content")
-    print("- OCR backend: hybrid")
+    print("- OCR backend: local")
     print("- handwriting: auto")
     print("- backup: auto")
     print("- taxonomy mode: adaptive")
@@ -2050,12 +2062,11 @@ def classification_preview_command(args: argparse.Namespace) -> int:
     print("")
     category_counts = Counter(item.top_category for item in items)
     print("Top-level categories:")
-    for category in TOP_CATEGORIES:
-        if category_counts.get(category):
-            print(f"- {category}: {category_counts[category]} files")
+    for category in ordered_top_categories(category_counts):
+        print(f"- {category}: {category_counts[category]} files")
     print("")
     print("Proposed knowledge themes:")
-    for topic, topic_items in sorted(by_topic.items(), key=lambda kv: (TOP_CATEGORIES.index(kv[1][0].top_category) if kv[1][0].top_category in TOP_CATEGORIES else 99, kv[0] == REVIEW_TOPIC, kv[0])):
+    for topic, topic_items in sorted(by_topic.items(), key=lambda kv: (top_category_sort_key(kv[1][0].top_category), kv[0] == REVIEW_TOPIC, kv[0])):
         avg_conf = sum(i.classification_confidence for i in topic_items) / max(len(topic_items), 1)
         description = topic_items[0].topic_description or TOPIC_DESCRIPTIONS.get(topic, "")
         print(f"- [{topic_items[0].top_category}] {topic}: {len(topic_items)} files, avg confidence {avg_conf:.2f}")
@@ -2162,10 +2173,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--storage-mode", choices=["index", "copy"], default="index", help="Link originals or copy files into the vault.")
     parser.add_argument("--summary-depth", choices=["metadata", "content"], default="content", help="Use metadata only or extracted/OCR text summaries.")
     parser.add_argument("--ocr", choices=["off", "auto", "force"], default="auto", help="OCR behavior.")
-    parser.add_argument("--ocr-backend", choices=["hybrid", "local", "vision"], default="hybrid", help="OCR backend routing.")
+    parser.add_argument("--ocr-backend", choices=["hybrid", "local", "vision"], default="local", help="OCR backend routing.")
     parser.add_argument("--ocr-languages", default="auto", help="Tesseract language list or auto.")
     parser.add_argument("--local-ocr-command", help="Local OCR command template using {input}, {output}, {langs}, and {reason}. The command must write recognized text to {output}.")
-    parser.add_argument("--handwriting", choices=["off", "auto", "force"], default="auto", help="Route handwriting candidates to vision.")
+    parser.add_argument("--handwriting", choices=["off", "auto", "force"], default="auto", help="Flag handwriting candidates for local OCR or explicitly approved fallback.")
     parser.add_argument("--intake", action="store_true", help="Inspect source/vault and print questions/recommended defaults without writing.")
     parser.add_argument("--profile-preview", action="store_true", help="Infer user profile, languages, dominant contexts, and suggested topics without writing.")
     parser.add_argument("--classification-preview", action="store_true", help="Preview content-aware knowledge themes without writing.")

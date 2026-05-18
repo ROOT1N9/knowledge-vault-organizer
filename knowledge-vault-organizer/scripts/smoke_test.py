@@ -157,6 +157,13 @@ def read_manifest_for(vault: Path, knowledge_folder: str) -> dict[str, dict[str,
         return {row["relative_path"]: row for row in csv.DictReader(fh)}
 
 
+def read_state_for(vault: Path, knowledge_folder: str) -> dict[str, Any]:
+    state = vault / knowledge_folder / "90_系统" / ".knowledge-vault-state.json"
+    if not state.exists():
+        raise AssertionError(f"State file was not written: {state}")
+    return json.loads(state.read_text(encoding="utf-8"))
+
+
 def scenario_local_ocr_before_review(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "local-ocr-before-review")
     adapter = write_local_ocr_adapter(temp)
@@ -186,6 +193,36 @@ def scenario_local_ocr_before_review(temp: Path, ingest: Path) -> None:
             raise AssertionError(f"{rel}: OCR content was clear but file was sent to 需要确认")
         if rows[rel]["ocr_status"] != "ok":
             raise AssertionError(f"{rel}: expected local OCR status ok, got {rows[rel]['ocr_status']}")
+
+
+def scenario_default_ocr_backend_is_local(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "default-ocr-backend-is-local")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "Inbox" / "scan001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Default_Local",
+        [
+            "--ocr",
+            "auto",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    row = read_manifest_for(vault, "KVO_Default_Local")["Inbox/scan001.png"]
+    state = read_state_for(vault, "KVO_Default_Local")
+    ocr = state["files"]["Inbox/scan001.png"]["ocr"]
+    assert_contains(row["topic"], "签证居留", "default local OCR topic")
+    if ocr["backend"] != "local":
+        raise AssertionError(f"Expected default OCR backend to be local, got {ocr['backend']}")
+    if row["ocr_status"] != "ok":
+        raise AssertionError(f"Expected default local OCR status ok, got {row['ocr_status']}")
 
 
 def scenario_review_only_after_local_failure(temp: Path, ingest: Path) -> None:
@@ -245,7 +282,7 @@ def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
                     {
                         "name": "移民与居留材料",
                         "description": "签证、居留许可、预约和保险材料。",
-                        "top_category": "工作",
+                        "top_category": "移民事务",
                         "domain": "admin",
                         "keywords": ["Aufenthaltstitel", "visa", "residence permit", "签证", "居留"],
                     },
@@ -277,8 +314,8 @@ def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
     rows = read_manifest_for(vault, "KVO_Custom")
     assert_contains(rows["Inbox/document-a.txt"]["topic"], "移民与居留材料", "custom admin topic")
     assert_contains(rows["Inbox/document-b.txt"]["topic"], "机器人课程材料", "custom course topic")
-    if rows["Inbox/document-a.txt"]["top_category"] != "工作":
-        raise AssertionError("Custom taxonomy top_category was not respected for admin material")
+    if rows["Inbox/document-a.txt"]["top_category"] != "移民事务":
+        raise AssertionError("Custom taxonomy non-built-in top_category was not respected for admin material")
     if rows["Inbox/document-b.txt"]["top_category"] != "课程文件":
         raise AssertionError("Custom taxonomy top_category was not respected for course material")
 
@@ -345,6 +382,7 @@ def main() -> int:
             raise AssertionError(f"Expected useful personas in profile, got: {personas}")
 
         scenario_local_ocr_before_review(temp, ingest)
+        scenario_default_ocr_backend_is_local(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
         scenario_conflicting_evidence_fallback(temp, ingest)
         scenario_custom_taxonomy(temp, ingest)
