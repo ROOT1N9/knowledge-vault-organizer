@@ -1,47 +1,47 @@
-# Knowledge Vault Organizer Phase 1 Design
+# Knowledge Vault Organizer 第一阶段设计
 
-Date: 2026-05-18
+日期：2026-05-18
 
-## Summary
+## 摘要
 
-Phase 1 improves `knowledge-vault-organizer` in two connected ways:
+第一阶段同时推进两件事：
 
-1. Improve real classification quality for messy personal folders.
-2. Make the skill more mature by adding repeatable regression checks and clearer behavior evals.
+1. 提升 `knowledge-vault-organizer` 对杂乱个人资料的真实分类能力。
+2. 让这个 skill 更成熟，具备可重复运行的回归测试和更清晰的行为评测规格。
 
-The main product principle is: do not treat unclear file names as a reason to hand work back to the user. The importer should first use local, low-cost content extraction and OCR, then classify from evidence. `需要确认` is only a final fallback when local analysis fails, confidence is too low, or evidence conflicts.
+核心产品原则是：不要因为文件名不清楚，就把分类工作交还给用户。Importer 应该先使用本地、低成本的内容提取和 OCR，从证据里判断文件类别。`需要确认` 只能作为最后兜底：当本地分析失败、置信度过低，或者证据互相冲突时才使用。
 
-## Goals
+## 目标
 
-- Classify mixed Chinese, English, German, and Japanese materials into stable top-level categories and precise lower-level topics.
-- Use local content extraction before deciding that a file needs user review.
-- Prefer local OCR for images and scanned PDFs to protect privacy.
-- Keep cloud or external vision adapters opt-in only, after explicit user approval.
-- Upgrade `smoke_test.py` into a multi-scenario regression test for classification behavior.
-- Upgrade `evals/evals.json` into behavior-focused skill eval specifications with expected and forbidden behaviors.
-- Update `SKILL.md` so future agents understand that `需要确认` is not a shortcut.
+- 将中英德日混合资料分类到稳定顶层类别和精确下层主题中。
+- 在决定让用户确认之前，先做本地内容提取。
+- 对图片和扫描 PDF 优先使用本地 OCR，保护用户隐私。
+- 云端 OCR 或外部视觉适配器只作为显式授权后的可选能力。
+- 将 `smoke_test.py` 升级为覆盖多场景分类行为的回归测试。
+- 将 `evals/evals.json` 升级为面向行为的 skill 评测规格，包含期望行为和禁止行为。
+- 更新 `SKILL.md`，让未来 agent 明白 `需要确认` 不是偷懒入口。
 
-## Non-Goals
+## 非目标
 
-- Do not redesign the Obsidian output layout in this phase.
-- Do not make copy-mode, backup, or restore behavior the main focus.
-- Do not require cloud OCR or model APIs.
-- Do not add heavyweight test frameworks unless the current standard-library smoke test becomes insufficient.
-- Do not solve all handwriting recognition quality issues in phase 1. The target is a strong local-first pipeline with clear fallback reasons.
+- 第一阶段不重新设计 Obsidian 输出布局。
+- 第一阶段不把 copy mode、备份、恢复作为主线。
+- 不要求云端 OCR 或模型 API。
+- 除非标准库 smoke test 明显不够，否则不引入重量级测试框架。
+- 第一阶段不承诺彻底解决所有手写识别质量问题；目标是建立一个强本地优先管线，并给出清楚的失败原因。
 
-## Classification Model
+## 分类模型
 
-Classification is a three-layer process:
+分类流程分为三层：
 
-1. Infer a lightweight user profile from paths, names, extensions, extractable text, and local OCR output.
-2. Preserve the stable top-level categories:
+1. 从路径、文件名、扩展名、可提取文本和本地 OCR 结果中推断轻量用户画像。
+2. 保持稳定顶层类别：
    - `课程文件`
    - `工作`
    - `私人文件`
    - `需要确认`
-3. Assign precise lower-level topics under those categories.
+3. 在顶层类别下分配精确主题。
 
-Examples of precise topics:
+精确主题示例：
 
 - `Robotics Control 课程学习`
 - `求职简历与作品集`
@@ -50,9 +50,9 @@ Examples of precise topics:
 - `学历证书与毕业材料`
 - `登记照与个人照片`
 - `日语学习`
-- project-specific code or data topics such as `SignalModel 代码与数据`
+- 项目相关代码或数据主题，例如 `SignalModel 代码与数据`
 
-Each classified file must carry these fields in generated state and manifest data:
+每个已分类文件都必须在生成的 state 和 manifest 中包含这些字段：
 
 - `top_category`
 - `topic`
@@ -62,51 +62,51 @@ Each classified file must carry these fields in generated state and manifest dat
 - `classification_reason`
 - `ocr_status`
 
-## Local Content First
+## 本地内容优先
 
-The importer should classify from the strongest local evidence available:
+Importer 应该基于最强的本地证据分类：
 
-1. Parse text-like files directly.
-2. Extract text from DOCX and text-rich PDFs.
-3. For images and low-text scanned PDFs, run local OCR.
-4. Use OCR text in profile inference, topic generation, and per-file classification.
-5. Only place files into `需要确认` after local analysis cannot produce a reliable result.
+1. 直接解析文本类文件。
+2. 从 DOCX 和文本型 PDF 中提取文本。
+3. 对图片和低文本密度的扫描 PDF 运行本地 OCR。
+4. 将 OCR 文本用于用户画像推断、主题生成和单文件分类。
+5. 只有本地分析仍无法得到可靠结果时，才把文件放入 `需要确认`。
 
-This changes the meaning of "weak signal." A weak path or file name is not enough to trigger `需要确认`. A file becomes `需要确认` only when content extraction and local OCR still leave it unresolved.
+这会改变“弱信号”的含义。路径或文件名弱，不足以触发 `需要确认`。只有内容提取和本地 OCR 之后仍无法判断，文件才进入 `需要确认`。
 
-## Privacy Policy
+## 隐私策略
 
-Default behavior is local-only:
+默认行为是本地优先：
 
-- Do not upload source files.
-- Do not call cloud OCR or cloud vision APIs by default.
-- Do not use `--vision-command` unless the user explicitly allows that adapter.
-- Prefer a local OCR backend for normal images and scanned PDFs.
-- Record clear reasons when local OCR cannot run, such as missing dependencies or unsupported formats.
+- 不上传源文件。
+- 默认不调用云端 OCR 或云端视觉 API。
+- 除非用户明确允许，否则不使用 `--vision-command`。
+- 普通图片和扫描 PDF 优先使用本地 OCR 后端。
+- 本地 OCR 无法运行时，要记录清楚原因，例如缺少依赖或格式不支持。
 
-Cloud or external vision support remains useful later, especially for handwriting, but it must be opt-in and visible to the user.
+云端或外部视觉能力以后仍然有价值，尤其是手写识别场景，但它必须是可见、可选择、明确授权后的能力。
 
-## `需要确认` Policy
+## `需要确认` 策略
 
-`需要确认` is a final fallback category. Valid reasons include:
+`需要确认` 是最后兜底分类。有效原因包括：
 
-- Local extraction failed.
-- Local OCR failed or returned very low confidence.
-- The file is encrypted, corrupted, unsupported, or unreadable.
-- Evidence strongly matches multiple incompatible topics.
-- The file appears sensitive and cannot be classified confidently from local evidence.
+- 本地内容提取失败。
+- 本地 OCR 失败或置信度很低。
+- 文件加密、损坏、不支持或不可读。
+- 证据强烈匹配多个互斥主题。
+- 文件看起来敏感，并且无法从本地证据中可靠分类。
 
-Every file in `需要确认` must include a human-readable `classification_reason`. The reason should explain what was tried and why classification remains unresolved.
+每个进入 `需要确认` 的文件都必须有可读的 `classification_reason`。原因应该说明系统尝试了什么，以及为什么仍然无法可靠分类。
 
-## Script Testing
+## 脚本测试
 
-Keep the fast command:
+保留快速回归命令：
 
 ```bash
 python3 knowledge-vault-organizer/scripts/smoke_test.py
 ```
 
-Internally, expand it into named scenarios:
+内部扩展为多个命名场景：
 
 - `mixed-life-materials`
 - `messy-names-content-clear`
@@ -114,21 +114,21 @@ Internally, expand it into named scenarios:
 - `custom-taxonomy`
 - `conflicting-evidence-fallback`
 
-Each scenario should create its own temporary fixture, run `kb_ingest.py`, and verify generated data by reading `完整文件清单.csv` and `.knowledge-vault-state.json`.
+每个场景创建自己的临时 fixture，运行 `kb_ingest.py`，然后读取 `完整文件清单.csv` 和 `.knowledge-vault-state.json` 验证生成数据。
 
-Important assertions:
+重点断言：
 
-- Messy names with clear extracted or OCR content are assigned to precise topics.
-- OCR text participates in classification.
-- `需要确认` contains only files that remain unresolved after local analysis.
-- Every `需要确认` item has a clear reason.
-- Stable top-level categories remain stable.
-- Precise topic names remain stable.
-- The inferred profile includes expected contexts such as course study, job search, visa or residence, identity documents, language learning, and project work.
+- 文件名混乱但提取文本或 OCR 内容明确的文件，会进入精确主题。
+- OCR 文本参与分类。
+- `需要确认` 只包含本地分析之后仍未解决的文件。
+- 每个 `需要确认` 条目都有清楚原因。
+- 稳定顶层类别保持稳定。
+- 精确主题命名保持稳定。
+- 推断出的用户画像包含预期场景，例如课程学习、求职、签证/居留、身份文件、语言学习和项目工作。
 
-## Skill Eval Structure
+## Skill Eval 结构
 
-Upgrade `evals/evals.json` from a simple prompt list to behavior-oriented specifications. Each eval should include:
+将 `evals/evals.json` 从简单提示列表升级为面向行为的规格。每个 eval 应包含：
 
 - `id`
 - `prompt`
@@ -137,39 +137,39 @@ Upgrade `evals/evals.json` from a simple prompt list to behavior-oriented specif
 - `forbidden_behavior`
 - `assertions`
 
-Example behavior checks:
+行为检查示例：
 
-- The agent runs intake, profile preview, and classification preview before writing.
-- The agent uses local extraction or OCR before asking the user to classify unclear file names.
-- The agent does not use cloud OCR without explicit consent.
-- The agent does not treat preview output as write approval.
-- The agent only writes with `--confirmed` after user approval.
+- Agent 在写入前运行 intake、profile preview 和 classification preview。
+- Agent 在要求用户分类不清楚文件名之前，先使用本地提取或 OCR。
+- Agent 不在用户明确同意前使用云端 OCR。
+- Agent 不把 preview 输出当作写入批准。
+- Agent 只在用户批准后使用 `--confirmed` 写入。
 
-This phase does not need the full benchmark viewer yet, but the schema should make that future upgrade natural.
+第一阶段不需要立刻接入完整 benchmark viewer，但 schema 应该让后续升级自然发生。
 
-## Acceptance Criteria
+## 验收标准
 
-- `SKILL.md` documents the local-content-first rule and the stricter `需要确认` policy.
-- `kb_ingest.py` can use local OCR or local extraction results before classification in preview and write flows.
-- `smoke_test.py` covers the phase 1 classification scenarios and fails on meaningful regressions.
-- `evals/evals.json` records expected and forbidden agent behaviors for the main user prompts.
-- The default path is privacy-preserving and local-first.
-- The quick regression command passes after implementation.
+- `SKILL.md` 记录本地内容优先规则和更严格的 `需要确认` 策略。
+- `kb_ingest.py` 能在 preview 和 write 流程中使用本地 OCR 或本地提取结果参与分类。
+- `smoke_test.py` 覆盖第一阶段分类场景，并能在有意义的分类退步时失败。
+- `evals/evals.json` 记录主要用户提示下的期望行为和禁止行为。
+- 默认路径是隐私保护、本地优先的。
+- 实现后快速回归命令通过。
 
-## Risks
+## 风险
 
-- Local OCR dependencies may be missing on some machines. The importer should fail clearly and classify unresolved files with explicit reasons.
-- OCR quality may vary by language and document quality. Tests should avoid relying on fragile OCR output unless a fixture uses a controlled local adapter or deterministic image.
-- Running OCR during preview can be slower. The workflow should make the cost visible while still avoiding vault writes before approval.
-- Overfitting to current fixture names can hide real-world failures. Tests should include messy paths with content-based evidence.
+- 某些机器可能缺少本地 OCR 依赖。Importer 应该清楚失败，并给未解决文件写明原因。
+- OCR 质量会受语言和文档质量影响。测试不应依赖脆弱 OCR 输出，除非 fixture 使用受控本地适配器或确定性图片。
+- Preview 阶段运行 OCR 会更慢。工作流应该让成本可见，同时仍避免在批准前写入 vault。
+- 过度拟合当前 fixture 名称会掩盖真实世界失败。测试必须包含路径混乱但内容证据明确的材料。
 
-## Implementation Boundaries
+## 实现边界
 
-Implementation should be test-first:
+实现阶段应遵循测试优先：
 
-1. Add or update failing regression tests for each behavior.
-2. Verify the failure is meaningful.
-3. Change importer or skill files minimally.
-4. Run the quick regression command.
-5. Update eval specifications.
-6. Re-run verification before claiming completion.
+1. 为每个行为新增或更新失败的回归测试。
+2. 确认失败原因有意义。
+3. 最小化修改 importer 或 skill 文件。
+4. 运行快速回归命令。
+5. 更新 eval 规格。
+6. 在声明完成前重新验证。
