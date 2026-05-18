@@ -88,7 +88,7 @@ BUILTIN_TOPICS = [
         "description": "签证、租房、申请、合同、证件、成绩单和学历证明。",
         "keywords": [
             "visa", "miet", "rent", "contract", "antrag", "application", "certificate",
-            "zeugnis", "noten", "transcript", "passport", "insurance", "租房", "签证",
+            "zeugnis", "noten", "transcript", "passport", "residence", "aufenthalt", "insurance", "租房", "签证",
             "申请", "合同", "证件", "成绩", "学历", "保险", "证明",
         ],
     },
@@ -181,7 +181,7 @@ PROFILE_DIMENSIONS = [
         "name": "跨国生活/行政办理",
         "keywords": [
             "visa", "passport", "miet", "rent", "contract", "antrag", "resident",
-            "residence", "application", "aufenthalt", "insurance", "certificate", "transcript", "zeugnis",
+            "residence", "insurance", "certificate", "transcript", "zeugnis",
             "noten", "签证", "护照", "居留", "租房", "合同", "申请", "保险",
             "证件", "证明", "成绩单", "学历",
         ],
@@ -1099,29 +1099,13 @@ def incompatible_topic_domains(first: dict[str, Any], second: dict[str, Any]) ->
     second_domain = str(second.get("domain", ""))
     if not first_domain or not second_domain or first_domain == second_domain:
         return False
-    first_category = top_category_for_domain(first_domain)
-    second_category = top_category_for_domain(second_domain)
+    first_category = str(first.get("top_category", ""))
+    second_category = str(second.get("top_category", ""))
+    if first_category not in TOP_CATEGORIES:
+        first_category = top_category_for_domain(first_domain)
+    if second_category not in TOP_CATEGORIES:
+        second_category = top_category_for_domain(second_domain)
     return first_category != second_category and REVIEW_TOPIC not in {first_category, second_category}
-
-
-def conflicting_domain_evidence(text: str) -> tuple[str, str, float, list[str], list[str]] | None:
-    domain_scores: list[tuple[float, str, list[str]]] = []
-    for domain, hints in DOMAIN_HINTS.items():
-        if domain == "general":
-            continue
-        score, hits = count_keyword_hits(text, hints.get("keywords", []))
-        if score > 0:
-            domain_scores.append((score, domain, hits))
-    domain_scores.sort(key=lambda candidate: candidate[0], reverse=True)
-    if len(domain_scores) < 2:
-        return None
-    top_score, top_domain, top_hits = domain_scores[0]
-    second_score, second_domain, second_hits = domain_scores[1]
-    first_category = top_category_for_domain(top_domain)
-    second_category = top_category_for_domain(second_domain)
-    if second_score >= top_score * 0.78 and first_category != second_category and REVIEW_TOPIC not in {first_category, second_category}:
-        return top_domain, second_domain, top_score, list(dict.fromkeys(top_hits)), list(dict.fromkeys(second_hits))
-    return None
 
 
 def choose_subtopic(topic: str, role: str, rel: str, text: str, taxonomy_topics: list[dict[str, Any]]) -> str:
@@ -1201,7 +1185,8 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     for profile in taxonomy_topics:
         text_score, text_hits = count_keyword_hits(combined, profile.get("keywords", []))
         path_score, path_hits = count_keyword_hits(path_text, profile.get("keywords", []))
-        score = text_score + (path_score * 1.4)
+        evidence_score = text_score + (path_score * 1.4)
+        score = evidence_score
         seed_paths = set(profile.get("seed_paths", []))
         if item.rel in seed_paths:
             score += 8.0
@@ -1217,8 +1202,8 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
         if profile["name"] == "手写扫描与灵感笔记" and (item.ext in IMAGE_EXTS or has_handwriting_hint(item.rel)):
             score += 2.5
             text_hits.append("visual/handwriting")
-        if score > 0:
-            scored_topics.append((score, profile, list(dict.fromkeys(path_hits + text_hits))))
+        if evidence_score > 0:
+            scored_topics.append((evidence_score, profile, list(dict.fromkeys(path_hits + text_hits))))
         if score > best_score:
             best_topic = profile
             best_score = score
@@ -1228,10 +1213,13 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
         mark_review(item, 0.15, "No taxonomy keywords matched path, filename, summary, or extracted text.")
         return
 
-    scored_topics.sort(key=lambda candidate: candidate[0], reverse=True)
-    if len(scored_topics) >= 2:
-        top_score, top_profile, top_hits = scored_topics[0]
-        second_score, second_profile, second_hits = scored_topics[1]
+    conflict_topics = [candidate for candidate in scored_topics if not candidate[1].get("dynamic")]
+    if len(conflict_topics) < 2:
+        conflict_topics = scored_topics
+    conflict_topics.sort(key=lambda candidate: candidate[0], reverse=True)
+    if len(conflict_topics) >= 2:
+        top_score, top_profile, top_hits = conflict_topics[0]
+        second_score, second_profile, second_hits = conflict_topics[1]
         if second_score >= top_score * 0.78 and incompatible_topic_domains(top_profile, second_profile):
             mark_review(
                 item,
@@ -1241,18 +1229,6 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
                 f"`{second_profile['name']}` ({', '.join(second_hits[:4]) or 'no hits'}).",
             )
             return
-
-    domain_conflict = conflicting_domain_evidence(combined)
-    if domain_conflict:
-        top_domain, second_domain, top_score, top_hits, second_hits = domain_conflict
-        mark_review(
-            item,
-            min(0.44, 0.2 + top_score / 20),
-            "Conflicting evidence between "
-            f"`{DOMAIN_HINTS[top_domain]['suffix']}` ({', '.join(top_hits[:4]) or 'no hits'}) and "
-            f"`{DOMAIN_HINTS[second_domain]['suffix']}` ({', '.join(second_hits[:4]) or 'no hits'}).",
-        )
-        return
 
     confidence = min(0.95, 0.25 + best_score / 12)
     if not text.strip() and item.ext not in CODE_DATA_EXTS | ARCHIVE_EXTS | IMAGE_EXTS:
