@@ -235,6 +235,54 @@ def scenario_conflicting_evidence_fallback(temp: Path, ingest: Path) -> None:
     assert_contains(row["classification_reason"], "Conflicting evidence", "conflict reason")
 
 
+def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "custom-taxonomy")
+    taxonomy = temp / "custom_taxonomy.json"
+    taxonomy.write_text(
+        json.dumps(
+            {
+                "topics": [
+                    {
+                        "name": "移民与居留材料",
+                        "description": "签证、居留许可、预约和保险材料。",
+                        "top_category": "私人文件",
+                        "domain": "admin",
+                        "keywords": ["Aufenthaltstitel", "visa", "residence permit", "签证", "居留"],
+                    },
+                    {
+                        "name": "机器人课程材料",
+                        "description": "机器人控制课程相关讲义、考试和作业。",
+                        "top_category": "课程文件",
+                        "domain": "course",
+                        "keywords": ["Robotics Control", "kinematics", "lecture", "exam"],
+                    },
+                ]
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    write(source / "Inbox" / "document-a.txt", "Aufenthaltstitel visa residence permit appointment insurance 签证 居留")
+    write(source / "Inbox" / "document-b.txt", "Robotics Control lecture kinematics exam solution mobile robot")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Custom",
+        ["--taxonomy-file", str(taxonomy), "--ocr", "off", "--confirmed"],
+    )
+    rows = read_manifest_for(vault, "KVO_Custom")
+    assert_contains(rows["Inbox/document-a.txt"]["topic"], "移民与居留材料", "custom admin topic")
+    assert_contains(rows["Inbox/document-b.txt"]["topic"], "机器人课程材料", "custom course topic")
+    if rows["Inbox/document-a.txt"]["top_category"] != "私人文件":
+        raise AssertionError("Custom taxonomy top_category was not respected for admin material")
+    if rows["Inbox/document-b.txt"]["top_category"] != "课程文件":
+        raise AssertionError("Custom taxonomy top_category was not respected for course material")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a deterministic smoke test for knowledge-vault-organizer.")
     parser.add_argument("--keep", action="store_true", help="Keep the temporary fixture folder for inspection.")
@@ -299,6 +347,7 @@ def main() -> int:
         scenario_local_ocr_before_review(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
         scenario_conflicting_evidence_fallback(temp, ingest)
+        scenario_custom_taxonomy(temp, ingest)
 
         print("[PASS] knowledge-vault-organizer smoke test")
         print(f"Fixture: {temp}")
