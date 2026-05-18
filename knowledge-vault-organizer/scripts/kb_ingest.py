@@ -1233,8 +1233,13 @@ def find_node(explicit: str | None) -> str | None:
 
 def run_local_ocr_command(input_path: Path, langs: str, reason: str, args: argparse.Namespace, temp_dir: Path) -> dict[str, Any]:
     out_txt = temp_dir / f"{hashlib.sha1(str(input_path).encode()).hexdigest()}-local-command.txt"
-    formatted = args.local_ocr_command.format(input=str(input_path), output=str(out_txt), langs=langs, reason=reason)
-    command = shlex.split(formatted)
+    try:
+        command = [
+            token.format(input=str(input_path), output=str(out_txt), langs=langs, reason=reason)
+            for token in shlex.split(args.local_ocr_command)
+        ]
+    except Exception as exc:
+        return {"status": "error", "text": "", "confidence": None, "error": f"bad-local-ocr-command: {exc}"}
     try:
         proc = subprocess.run(command, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=args.ocr_timeout_ms / 1000)
     except Exception as exc:
@@ -1308,8 +1313,10 @@ def run_local_ocr(item: FileItem, langs: str, args: argparse.Namespace) -> dict[
             texts: list[str] = []
             confidences: list[float] = []
             errors: list[str] = []
+            statuses: list[str] = []
             for page in pages:
                 result = local_ocr_image(page, langs, args, temp_dir)
+                statuses.append(result.get("status", "error"))
                 if result.get("text"):
                     texts.append(result["text"])
                 if isinstance(result.get("confidence"), (int, float)):
@@ -1318,6 +1325,13 @@ def run_local_ocr(item: FileItem, langs: str, args: argparse.Namespace) -> dict[
                     errors.append(result.get("error") or "unknown-page-error")
             confidence = sum(confidences) / len(confidences) if confidences else None
             status = "ok" if texts else "error"
+            if not texts and statuses and all(status == "empty" for status in statuses):
+                return {
+                    "status": "empty",
+                    "text": "",
+                    "confidence": 0.0,
+                    "error": "; ".join(errors) if errors else "local-ocr-produced-empty-output",
+                }
             return {"status": status, "text": "\n\n".join(texts), "confidence": confidence, "error": "; ".join(errors) if errors else None}
         return local_ocr_image(item.path, langs, args, temp_dir)
 
