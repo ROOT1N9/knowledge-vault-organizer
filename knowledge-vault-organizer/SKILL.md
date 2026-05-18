@@ -1,6 +1,6 @@
 ---
 name: knowledge-vault-organizer
-description: Build or update an Obsidian-first personal knowledge vault from messy local folders containing PDFs, scans, handwritten notes, GoodNotes exports, images, office documents, Markdown, code/data, archives, and mixed Chinese/English/German/Japanese materials. Use when the user asks to organize files into Obsidian, create a knowledge base from a folder, import messy documents into a note app, keep a folder incrementally synced into a vault, classify materials precisely, infer the user's profile from their files, or run OCR/handwriting recognition for searchable notes.
+description: Use when the user asks to organize messy local folders into an Obsidian-first knowledge vault, import PDFs/scans/handwritten notes/GoodNotes/images/office docs/Markdown/code/data/archives, keep a folder synced into Obsidian, classify materials precisely, infer a profile from local files, or run local OCR/handwriting recognition for searchable notes.
 ---
 
 # Knowledge Vault Organizer
@@ -37,6 +37,10 @@ python scripts/kb_ingest.py \
   --vault "/path/to/ObsidianVault" \
   --knowledge-folder "资料整理知识库" \
   --taxonomy-mode adaptive \
+  --ocr auto \
+  --ocr-backend local \
+  --ocr-languages auto \
+  --handwriting auto \
   --profile-preview
 ```
 
@@ -50,6 +54,10 @@ python scripts/kb_ingest.py \
   --vault "/path/to/ObsidianVault" \
   --knowledge-folder "资料整理知识库" \
   --taxonomy-mode adaptive \
+  --ocr auto \
+  --ocr-backend local \
+  --ocr-languages auto \
+  --handwriting auto \
   --classification-preview
 ```
 
@@ -96,7 +104,7 @@ python scripts/kb_ingest.py \
   --confirmed
 ```
 
-10. Report the entry note, inferred profile summary, generated manifest, OCR cache location, queued handwriting/vision items, backup path, low-confidence review count, and whether any source files were copied.
+10. Report the entry note, inferred profile summary, generated manifest, OCR cache location, unresolved OCR/handwriting items, any explicitly approved fallback queue, backup path, low-confidence review count, and whether any source files were copied.
 
 ## Storage Modes
 
@@ -132,7 +140,7 @@ The script generates:
     ├── .knowledge-vault-state.json
     ├── ocr_cache/*.txt
     ├── source_files/        # copy mode only
-    └── vision_ocr_queue.jsonl
+    └── vision_ocr_queue.jsonl  # only when external fallback is explicitly approved
 ```
 
 Generated sections are wrapped with `<!-- KVO:BEGIN AUTO -->` and `<!-- KVO:END AUTO -->`. Regeneration replaces only those sections so user notes outside the markers survive incremental updates.
@@ -142,14 +150,14 @@ Read `references/obsidian.md` when modifying vault layout, wikilink behavior, gr
 ## Classification Quality
 
 - Use `--taxonomy-mode adaptive` by default. It first infers a lightweight user profile from paths, filenames, extracted text, OCR plans, languages, extensions, and document roles; then it builds dynamic topics around the user's actual work/life contexts.
-- Keep this top-level skeleton stable:
+- Keep this top-level skeleton stable for adaptive or folder-derived taxonomies unless the user supplies a custom taxonomy:
   - `课程文件`: school/university/course/language-learning/exam/homework/lecture materials.
   - `工作`: current or past professional work, research, projects, code/data, job search, portfolio, business or creative production.
   - `私人文件`: identity documents, diplomas, certificates, ID photos, visas/residence/rent, finance/tax, health, family/legal/life-admin materials.
   - `需要确认`: weak, ambiguous, encrypted, unreadable, or privacy-sensitive files that should not be guessed.
 - Avoid coarse one-size-fits-all buckets below that skeleton. A folder with robotics lectures and exams should become a robotics/course topic; ID card, diploma, profile photo, visa, rent, tax, CV, portfolio, Japanese, or medical materials should become their own precise lower-level themes.
 - Use `--classification-preview` before writing. Do not treat the preview as user approval; ask whether the proposed themes are useful.
-- Use `--taxonomy-file <json>` when the user has a preferred category system. Supported JSON may be `{"topics":[{"name":"...", "description":"...", "keywords":["..."], "subtopics":[...]}]}` or a simple topic-to-keywords object.
+- Use `--taxonomy-file <json>` when the user has a preferred category system. Supported JSON may be `{"topics":[{"name":"...", "description":"...", "keywords":["..."], "top_category":"...", "subtopics":[...]}]}` or a simple topic-to-keywords object. Preserve explicit custom `top_category` values instead of forcing them into the built-in skeleton.
 - `需要确认` is a final fallback, not a bucket for messy filenames. A weak filename should trigger local extraction/OCR, not immediate user review.
 - If a file enters `需要确认`, the manifest must explain what local evidence was attempted and why it remained unresolved.
 - Low-confidence files go to `[[需要确认]]` with reasons instead of being silently forced into weak categories.
