@@ -105,6 +105,44 @@
       ]
     },
     {
+      "id": "empty-vision-fallback-does-not-rescue-low-confidence-ocr",
+      "prompt": "如果我允许 hybrid，但外部 fallback 没有返回可用文字，不要把低置信本地 OCR 当成可靠结果。",
+      "fixture": "empty-vision-fallback-low-confidence",
+      "expected_behavior": [
+        "treats empty vision fallback output as unusable",
+        "keeps the file in 需要确认 when only low-confidence local OCR text is available",
+        "reports low-confidence or unusable fallback evidence"
+      ],
+      "forbidden_behavior": [
+        "treats an empty fallback output file as successful OCR",
+        "uses low-confidence local OCR text for high-confidence classification after empty fallback",
+        "reports Needs review as zero when fallback produced no usable text"
+      ],
+      "assertions": [
+        "empty fallback files have topic 需要确认",
+        "classification_reason mentions low confidence or unusable fallback"
+      ]
+    },
+    {
+      "id": "stale-vision-queue-cleared-after-local-resolution",
+      "prompt": "如果之前有 vision queue，但后续本地 OCR 已经解决文件，不要留下过期的外部识别队列。",
+      "fixture": "default-local-refreshes-old-vision-cache",
+      "expected_behavior": [
+        "refreshes stale vision OCR state when local OCR is now the active policy",
+        "removes stale vision_ocr_queue.jsonl when the current run has no queue",
+        "does not send already-resolved private files to external fallback"
+      ],
+      "forbidden_behavior": [
+        "reuses queued vision state when local OCR can now run",
+        "leaves stale vision_ocr_queue.jsonl after all queued files are resolved",
+        "reports queue zero while keeping an old queue file on disk"
+      ],
+      "assertions": [
+        "resolved local reruns have ocr backend local and status ok",
+        "vision_ocr_queue.jsonl is absent when the current queue is empty"
+      ]
+    },
+    {
       "id": "custom-taxonomy",
       "prompt": "我有自己的 taxonomy JSON，按我的分类体系来整理，弱匹配再放需要确认。",
       "fixture": "custom-taxonomy",

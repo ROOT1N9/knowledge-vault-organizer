@@ -44,6 +44,7 @@ The importer can hand off vision work in two ways:
 
 - Write `90_系统/vision_ocr_queue.jsonl` when no command is configured.
 - Run `--vision-command` as an external adapter. The command may use `{input}`, `{output}`, `{langs}`, and `{reason}` placeholders. It must write recognized text to `{output}`.
+- Empty fallback output is not a successful OCR result. When a later run has no current fallback work, stale `vision_ocr_queue.jsonl` is removed.
 
 Example adapter shape:
 

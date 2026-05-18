@@ -1459,7 +1459,10 @@ def run_vision_command(item: FileItem, langs: str, reason: str, output: Path, ar
     if proc.returncode != 0:
         return {"status": "error", "text": "", "confidence": None, "error": proc.stderr.strip() or proc.stdout.strip() or f"exit-{proc.returncode}"}
     if output.exists():
-        return {"status": "ok", "text": output.read_text(encoding="utf-8", errors="replace"), "confidence": None, "error": None}
+        text = output.read_text(encoding="utf-8", errors="replace")
+        if not text.strip():
+            return {"status": "empty", "text": "", "confidence": 0.0, "error": "vision-command-produced-empty-output"}
+        return {"status": "ok", "text": text, "confidence": None, "error": None}
     return {"status": "error", "text": "", "confidence": None, "error": "vision-command-produced-no-output"}
 
 
@@ -1922,7 +1925,11 @@ def write_state(path: Path, source: Path, out: Path, items: list[FileItem], args
 
 
 def write_queue(path: Path, queue: list[dict[str, Any]], dry: bool) -> None:
-    if dry or not queue:
+    if dry:
+        return
+    if not queue:
+        if path.exists():
+            path.unlink()
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as fh:

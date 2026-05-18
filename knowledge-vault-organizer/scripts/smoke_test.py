@@ -68,6 +68,35 @@ def write_local_ocr_adapter(root: Path) -> Path:
     return adapter
 
 
+def write_empty_vision_adapter(root: Path) -> Path:
+    adapter = root / "empty_vision_adapter.py"
+    adapter.write_text(
+        textwrap.dedent(
+            r'''
+            #!/usr/bin/env python3
+            from __future__ import annotations
+
+            import argparse
+            from pathlib import Path
+
+            parser = argparse.ArgumentParser()
+            parser.add_argument("--input", required=True)
+            parser.add_argument("--output", required=True)
+            parser.add_argument("--langs", default="eng")
+            parser.add_argument("--reason", default="")
+            args = parser.parse_args()
+
+            Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.output).write_text("", encoding="utf-8")
+            '''
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    adapter.chmod(0o755)
+    return adapter
+
+
 def make_fixture(root: Path) -> tuple[Path, Path]:
     source = root / "source"
     vault = root / "vault"
@@ -269,6 +298,9 @@ def scenario_default_local_refreshes_old_vision_cache(temp: Path, ingest: Path) 
     assert_contains(row["topic"], "签证居留", "refreshed local OCR topic")
     if ocr["backend"] != "local" or ocr["status"] != "ok":
         raise AssertionError(f"Expected default local rerun to refresh old queued vision OCR, got {ocr}")
+    stale_queue = vault / "KVO_Refresh_Old_Vision" / "90_系统" / "vision_ocr_queue.jsonl"
+    if stale_queue.exists():
+        raise AssertionError(f"Expected resolved local rerun to remove stale vision queue: {stale_queue}")
 
 
 def scenario_hybrid_preview_plans_fallback(temp: Path, ingest: Path) -> None:
@@ -388,6 +420,38 @@ def scenario_low_confidence_local_ocr_requires_review(temp: Path, ingest: Path) 
     assert_contains(row["classification_reason"], "low confidence", "low confidence OCR reason")
 
 
+def scenario_empty_vision_fallback_does_not_rescue_low_confidence_ocr(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "empty-vision-fallback-low-confidence")
+    local_adapter = write_local_ocr_adapter(temp)
+    vision_adapter = write_empty_vision_adapter(temp)
+    path = source / "Inbox" / "scan001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Empty_Vision_Fallback",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "hybrid",
+            "--ocr-min-confidence",
+            "99",
+            "--local-ocr-command",
+            f"{sys.executable} {local_adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--vision-command",
+            f"{sys.executable} {vision_adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    row = read_manifest_for(vault, "KVO_Empty_Vision_Fallback")["Inbox/scan001.png"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected empty vision fallback to keep low-confidence OCR in review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "low confidence", "empty fallback low confidence reason")
+
+
 def scenario_custom_taxonomy(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "custom-taxonomy")
     taxonomy = temp / "custom_taxonomy.json"
@@ -505,6 +569,7 @@ def main() -> int:
         scenario_conflicting_evidence_fallback(temp, ingest)
         scenario_weak_extracted_text_requires_review(temp, ingest)
         scenario_low_confidence_local_ocr_requires_review(temp, ingest)
+        scenario_empty_vision_fallback_does_not_rescue_low_confidence_ocr(temp, ingest)
         scenario_custom_taxonomy(temp, ingest)
 
         print("[PASS] knowledge-vault-organizer smoke test")
