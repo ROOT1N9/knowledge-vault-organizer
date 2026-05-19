@@ -344,6 +344,8 @@ def scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp: Path, ingest: Path) ->
     record = state["files"]["Inbox/scan001.png"]
     if "签证居留" in row["topic"]:
         raise AssertionError(f"Metadata/no-OCR rerun reused old OCR-derived topic: {row['topic']}")
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Metadata/no-OCR rerun classified generic image without evidence: {row['topic']}")
     if record["text_source"] != "none":
         raise AssertionError(f"Metadata/no-OCR rerun reused old text source: {record['text_source']}")
     if record["ocr"].get("status") != "skipped" or record["ocr"].get("needed"):

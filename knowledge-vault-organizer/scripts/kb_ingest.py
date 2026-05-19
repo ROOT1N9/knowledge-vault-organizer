@@ -1206,6 +1206,9 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     if unresolved_reason:
         mark_review(item, 0.18, unresolved_reason)
         return
+    if not item.text.strip() and item.ext in IMAGE_EXTS and args.summary_depth == "metadata" and args.ocr != "force":
+        mark_review(item, 0.2, "No reliable classification evidence: metadata-only image with OCR disabled or skipped.")
+        return
 
     if args.taxonomy_mode == "folder":
         item.topic = item.folder_topic or REVIEW_TOPIC

@@ -149,15 +149,18 @@
       "expected_behavior": [
         "treats metadata-only/no-OCR as stricter than previous content/OCR runs",
         "does not reuse previous OCR text, summaries, or OCR-derived classification for unchanged files",
+        "places generic images with no current text evidence in 需要确认",
         "records skipped OCR state for the current run"
       ],
       "forbidden_behavior": [
         "keeps a previous OCR-derived topic after the user switches to metadata-only/no-OCR",
         "uses old OCR cache text to classify an unchanged sensitive file",
+        "creates a high-confidence image/scan topic from metadata-only filename signals",
         "reports text_source as ocr or cached in metadata-only/no-OCR mode"
       ],
       "assertions": [
         "metadata/no-OCR reruns do not keep old OCR-derived topics",
+        "generic metadata-only images have topic 需要确认",
         "state text_source is none and OCR status is skipped"
       ]
     },
