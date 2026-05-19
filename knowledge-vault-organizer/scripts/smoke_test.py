@@ -352,6 +352,69 @@ def scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp: Path, ingest: Path) ->
         raise AssertionError(f"Metadata/no-OCR rerun reused old OCR state: {record['ocr']}")
 
 
+def scenario_ocr_off_generic_image_requires_review(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "ocr-off-generic-image-requires-review")
+    path = source / "Inbox" / "IMG_0001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_OCR_Off_Generic_Image",
+        ["--ocr", "off", "--confirmed"],
+    )
+    row = read_manifest_for(vault, "KVO_OCR_Off_Generic_Image")["Inbox/IMG_0001.png"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected OCR-off generic image to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "No reliable", "OCR-off generic image reason")
+
+
+def scenario_cached_low_confidence_refreshes_for_hybrid_preview(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "cached-low-confidence-refreshes-for-hybrid-preview")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "Inbox" / "scan001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Cached_Low_Confidence",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "local",
+            "--ocr-min-confidence",
+            "99",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    preview = run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Cached_Low_Confidence",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "hybrid",
+            "--ocr-min-confidence",
+            "99",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--classification-preview",
+        ],
+    )
+    assert_contains(preview, "OCR candidates planned: 1", "cached low confidence OCR refresh")
+    assert_contains(preview, "Vision/handwriting queue planned: 1", "cached low confidence fallback queue")
+
+
 def scenario_hybrid_preview_plans_fallback(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "hybrid-preview-plans-fallback")
     adapter = write_local_ocr_adapter(temp)
@@ -655,6 +718,8 @@ def main() -> int:
         scenario_default_ocr_backend_is_local(temp, ingest)
         scenario_default_local_refreshes_old_vision_cache(temp, ingest)
         scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp, ingest)
+        scenario_ocr_off_generic_image_requires_review(temp, ingest)
+        scenario_cached_low_confidence_refreshes_for_hybrid_preview(temp, ingest)
         scenario_hybrid_preview_plans_fallback(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
         scenario_conflicting_evidence_fallback(temp, ingest)

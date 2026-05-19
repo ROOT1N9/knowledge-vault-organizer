@@ -1206,8 +1206,14 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     if unresolved_reason:
         mark_review(item, 0.18, unresolved_reason)
         return
-    if not item.text.strip() and item.ext in IMAGE_EXTS and args.summary_depth == "metadata" and args.ocr != "force":
-        mark_review(item, 0.2, "No reliable classification evidence: metadata-only image with OCR disabled or skipped.")
+    no_current_image_text = (
+        not item.text.strip()
+        and item.ext in IMAGE_EXTS
+        and args.ocr != "force"
+        and (args.ocr == "off" or args.summary_depth == "metadata" or item.ocr.get("status") in {"skipped", "empty", "error"})
+    )
+    if no_current_image_text:
+        mark_review(item, 0.2, "No reliable classification evidence: image has no current text/OCR evidence.")
         return
 
     if args.taxonomy_mode == "folder":
@@ -1585,6 +1591,12 @@ def should_reuse_previous_processing(prev: dict[str, Any], args: argparse.Namesp
         return False
     if not ocr.get("needed"):
         return True
+    confidence = ocr.get("confidence")
+    low_confidence = isinstance(confidence, (int, float)) and float(confidence) < args.ocr_min_confidence
+    if args.ocr_backend == "hybrid" and ocr.get("backend") == "local" and low_confidence:
+        fallback_ok = ocr.get("fallback_backend") == "vision" and ocr.get("fallback_status") == "ok"
+        if not (fallback_ok and cached_text.strip()):
+            return False
     if cached_text.strip():
         return True
     status = str(ocr.get("status", "skipped"))
