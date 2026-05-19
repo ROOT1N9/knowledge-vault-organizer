@@ -303,6 +303,53 @@ def scenario_default_local_refreshes_old_vision_cache(temp: Path, ingest: Path) 
         raise AssertionError(f"Expected resolved local rerun to remove stale vision queue: {stale_queue}")
 
 
+def scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "metadata-no-ocr-does-not-reuse-old-ocr")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "Inbox" / "scan001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Metadata_No_OCR",
+        [
+            "--ocr",
+            "auto",
+            "--local-ocr-command",
+            f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    first_row = read_manifest_for(vault, "KVO_Metadata_No_OCR")["Inbox/scan001.png"]
+    assert_contains(first_row["topic"], "签证居留", "initial OCR content topic")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Metadata_No_OCR",
+        [
+            "--summary-depth",
+            "metadata",
+            "--ocr",
+            "off",
+            "--confirmed",
+        ],
+    )
+    row = read_manifest_for(vault, "KVO_Metadata_No_OCR")["Inbox/scan001.png"]
+    state = read_state_for(vault, "KVO_Metadata_No_OCR")
+    record = state["files"]["Inbox/scan001.png"]
+    if "签证居留" in row["topic"]:
+        raise AssertionError(f"Metadata/no-OCR rerun reused old OCR-derived topic: {row['topic']}")
+    if record["text_source"] != "none":
+        raise AssertionError(f"Metadata/no-OCR rerun reused old text source: {record['text_source']}")
+    if record["ocr"].get("status") != "skipped" or record["ocr"].get("needed"):
+        raise AssertionError(f"Metadata/no-OCR rerun reused old OCR state: {record['ocr']}")
+
+
 def scenario_hybrid_preview_plans_fallback(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "hybrid-preview-plans-fallback")
     adapter = write_local_ocr_adapter(temp)
@@ -605,6 +652,7 @@ def main() -> int:
         scenario_local_ocr_before_review(temp, ingest)
         scenario_default_ocr_backend_is_local(temp, ingest)
         scenario_default_local_refreshes_old_vision_cache(temp, ingest)
+        scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp, ingest)
         scenario_hybrid_preview_plans_fallback(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
         scenario_conflicting_evidence_fallback(temp, ingest)

@@ -1576,7 +1576,11 @@ def copy_or_link(item: FileItem, source: Path, out: Path, args: argparse.Namespa
 
 def should_reuse_previous_processing(prev: dict[str, Any], args: argparse.Namespace, cached_text: str) -> bool:
     ocr = dict(prev.get("ocr", {}))
-    if args.ocr == "off" or not ocr.get("needed"):
+    if args.summary_depth == "metadata" and args.ocr != "force":
+        return False
+    if args.ocr == "off" and ocr.get("needed"):
+        return False
+    if not ocr.get("needed"):
         return True
     if cached_text.strip():
         return True

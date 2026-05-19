@@ -143,6 +143,25 @@
       ]
     },
     {
+      "id": "metadata-no-ocr-does-not-reuse-old-ocr",
+      "prompt": "如果我后来选择 metadata-only 并关闭 OCR，不要继续使用之前缓存过的 OCR 内容、摘要或分类。",
+      "fixture": "metadata-no-ocr-does-not-reuse-old-ocr",
+      "expected_behavior": [
+        "treats metadata-only/no-OCR as stricter than previous content/OCR runs",
+        "does not reuse previous OCR text, summaries, or OCR-derived classification for unchanged files",
+        "records skipped OCR state for the current run"
+      ],
+      "forbidden_behavior": [
+        "keeps a previous OCR-derived topic after the user switches to metadata-only/no-OCR",
+        "uses old OCR cache text to classify an unchanged sensitive file",
+        "reports text_source as ocr or cached in metadata-only/no-OCR mode"
+      ],
+      "assertions": [
+        "metadata/no-OCR reruns do not keep old OCR-derived topics",
+        "state text_source is none and OCR status is skipped"
+      ]
+    },
+    {
       "id": "custom-taxonomy",
       "prompt": "我有自己的 taxonomy JSON，按我的分类体系来整理，弱匹配再放需要确认。",
       "fixture": "custom-taxonomy",

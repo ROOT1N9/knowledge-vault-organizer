@@ -57,3 +57,5 @@ The Skill does not require a specific model provider. Codex or Claude can proces
 ## Cache Policy
 
 Store complete OCR output in `90_系统/ocr_cache/*.txt`. Topic pages should show concise summaries, keywords, OCR status, confidence, and short excerpts. This keeps Obsidian readable while preserving searchable full text for later processing.
+
+When the user switches to `--summary-depth metadata` or `--ocr off`, do not reuse older OCR-derived text, summaries, or classifications for unchanged files. The current privacy mode controls cache reuse.
