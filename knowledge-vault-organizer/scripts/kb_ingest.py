@@ -1631,6 +1631,10 @@ def should_reuse_previous_processing(prev: dict[str, Any], args: argparse.Namesp
         return False
     if not ocr.get("needed"):
         return True
+    if args.ocr_backend == "local" and (
+        ocr.get("backend") == "vision" or ocr.get("fallback_backend") == "vision"
+    ):
+        return False
     confidence = ocr.get("confidence")
     low_confidence = isinstance(confidence, (int, float)) and float(confidence) < args.ocr_min_confidence
     if args.ocr_backend == "hybrid" and ocr.get("backend") == "local" and low_confidence:

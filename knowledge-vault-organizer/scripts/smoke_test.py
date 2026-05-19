@@ -97,6 +97,38 @@ def write_empty_vision_adapter(root: Path) -> Path:
     return adapter
 
 
+def write_visa_vision_adapter(root: Path) -> Path:
+    adapter = root / "visa_vision_adapter.py"
+    adapter.write_text(
+        textwrap.dedent(
+            r'''
+            #!/usr/bin/env python3
+            from __future__ import annotations
+
+            import argparse
+            from pathlib import Path
+
+            parser = argparse.ArgumentParser()
+            parser.add_argument("--input", required=True)
+            parser.add_argument("--output", required=True)
+            parser.add_argument("--langs", default="eng")
+            parser.add_argument("--reason", default="")
+            args = parser.parse_args()
+
+            Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.output).write_text(
+                "Aufenthaltstitel visa application residence permit appointment passport insurance 签证 居留 申请",
+                encoding="utf-8",
+            )
+            '''
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    adapter.chmod(0o755)
+    return adapter
+
+
 def make_fixture(root: Path) -> tuple[Path, Path]:
     source = root / "source"
     vault = root / "vault"
@@ -301,6 +333,56 @@ def scenario_default_local_refreshes_old_vision_cache(temp: Path, ingest: Path) 
     stale_queue = vault / "KVO_Refresh_Old_Vision" / "90_系统" / "vision_ocr_queue.jsonl"
     if stale_queue.exists():
         raise AssertionError(f"Expected resolved local rerun to remove stale vision queue: {stale_queue}")
+
+
+def scenario_local_rerun_ignores_old_vision_text(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "local-rerun-ignores-old-vision-text")
+    local_adapter = write_local_ocr_adapter(temp)
+    vision_adapter = write_visa_vision_adapter(temp)
+    path = source / "Inbox" / "unknown-empty.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Local_Ignores_Old_Vision",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "vision",
+            "--vision-command",
+            f"{sys.executable} {vision_adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    first_row = read_manifest_for(vault, "KVO_Local_Ignores_Old_Vision")["Inbox/unknown-empty.png"]
+    assert_contains(first_row["topic"], "签证居留", "initial vision OCR topic")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Local_Ignores_Old_Vision",
+        [
+            "--ocr",
+            "auto",
+            "--ocr-backend",
+            "local",
+            "--local-ocr-command",
+            f"{sys.executable} {local_adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+            "--confirmed",
+        ],
+    )
+    row = read_manifest_for(vault, "KVO_Local_Ignores_Old_Vision")["Inbox/unknown-empty.png"]
+    state = read_state_for(vault, "KVO_Local_Ignores_Old_Vision")
+    ocr = state["files"]["Inbox/unknown-empty.png"]["ocr"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected local rerun to ignore old vision text and require review, got {row['topic']}")
+    if ocr.get("backend") != "local":
+        raise AssertionError(f"Expected local rerun to refresh old vision state, got {ocr}")
 
 
 def scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp: Path, ingest: Path) -> None:
@@ -813,6 +895,7 @@ def main() -> int:
         scenario_local_ocr_before_review(temp, ingest)
         scenario_default_ocr_backend_is_local(temp, ingest)
         scenario_default_local_refreshes_old_vision_cache(temp, ingest)
+        scenario_local_rerun_ignores_old_vision_text(temp, ingest)
         scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp, ingest)
         scenario_ocr_off_generic_image_requires_review(temp, ingest)
         scenario_ocr_off_generic_pdf_requires_review(temp, ingest)
