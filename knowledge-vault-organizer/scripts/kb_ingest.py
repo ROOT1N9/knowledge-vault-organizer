@@ -1206,14 +1206,14 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     if unresolved_reason:
         mark_review(item, 0.18, unresolved_reason)
         return
-    no_current_image_text = (
+    no_current_visual_text = (
         not item.text.strip()
-        and item.ext in IMAGE_EXTS
+        and (item.ext in IMAGE_EXTS or item.ext == "pdf")
         and args.ocr != "force"
         and (args.ocr == "off" or args.summary_depth == "metadata" or item.ocr.get("status") in {"skipped", "empty", "error"})
     )
-    if no_current_image_text:
-        mark_review(item, 0.2, "No reliable classification evidence: image has no current text/OCR evidence.")
+    if no_current_visual_text:
+        mark_review(item, 0.2, "No reliable classification evidence: image/PDF has no current text/OCR evidence.")
         return
 
     if args.taxonomy_mode == "folder":

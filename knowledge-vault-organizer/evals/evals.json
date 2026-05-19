@@ -184,6 +184,25 @@
       ]
     },
     {
+      "id": "ocr-off-generic-pdf-requires-review",
+      "prompt": "如果我关闭 OCR，而 PDF 只是 scan001 这种名字且没有可提取文本，不要靠文件名直接分进某个主题。",
+      "fixture": "ocr-off-generic-pdf-requires-review",
+      "expected_behavior": [
+        "recognizes that OCR-off generic scanned PDFs have no current text evidence",
+        "places the PDF in 需要确认",
+        "reports that reliable classification evidence is missing"
+      ],
+      "forbidden_behavior": [
+        "creates a high-confidence scan/PDF topic from scan-style filenames",
+        "uses adaptive-profile-cluster as sufficient evidence for OCR-off PDFs",
+        "reports Needs review as zero for a generic PDF with no extracted text or OCR"
+      ],
+      "assertions": [
+        "OCR-off generic PDFs have topic 需要确认",
+        "classification_reason mentions no reliable classification evidence"
+      ]
+    },
+    {
       "id": "cached-low-confidence-refreshes-for-hybrid-preview",
       "prompt": "如果之前缓存了低于当前阈值的本地 OCR，后来我允许 hybrid preview，要重新评估并预告 fallback queue。",
       "fixture": "cached-low-confidence-refreshes-for-hybrid-preview",

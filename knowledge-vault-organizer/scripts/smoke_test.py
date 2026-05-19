@@ -370,6 +370,24 @@ def scenario_ocr_off_generic_image_requires_review(temp: Path, ingest: Path) -> 
     assert_contains(row["classification_reason"], "No reliable", "OCR-off generic image reason")
 
 
+def scenario_ocr_off_generic_pdf_requires_review(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "ocr-off-generic-pdf-requires-review")
+    path = source / "Inbox" / "scan001.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"%PDF-1.4\n% empty smoke fixture\n")
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_OCR_Off_Generic_PDF",
+        ["--ocr", "off", "--confirmed"],
+    )
+    row = read_manifest_for(vault, "KVO_OCR_Off_Generic_PDF")["Inbox/scan001.pdf"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected OCR-off generic PDF to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "No reliable", "OCR-off generic PDF reason")
+
+
 def scenario_cached_low_confidence_refreshes_for_hybrid_preview(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "cached-low-confidence-refreshes-for-hybrid-preview")
     adapter = write_local_ocr_adapter(temp)
@@ -719,6 +737,7 @@ def main() -> int:
         scenario_default_local_refreshes_old_vision_cache(temp, ingest)
         scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp, ingest)
         scenario_ocr_off_generic_image_requires_review(temp, ingest)
+        scenario_ocr_off_generic_pdf_requires_review(temp, ingest)
         scenario_cached_low_confidence_refreshes_for_hybrid_preview(temp, ingest)
         scenario_hybrid_preview_plans_fallback(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
