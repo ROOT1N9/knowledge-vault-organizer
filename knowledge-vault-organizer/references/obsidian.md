@@ -2,11 +2,12 @@
 
 ## Layout
 
-Use a small hub-and-topic structure:
+Use a small hub-and-hierarchy structure:
 
 - `00_首页.md` is the entry point.
 - `00_导航/主题总览.md` summarizes all topics.
-- `10_主题/*.md` contains one generated topic page per inferred lower-level topic. Topic pages record their stable top-level category: `课程文件`, `工作`, `私人文件`, or `需要确认`.
+- In questionnaire/custom taxonomy mode, generated topic pages live under the user-approved visible tree, for example `10_学习文件/10_FAU课程/*.md`, `20_工作文件/*.md`, and `30_个人资料/10_行政申请租房证件/*.md`.
+- In legacy flat mode, `10_主题/*.md` contains one generated topic page per inferred lower-level topic. Prefer the hierarchical layout for new vaults.
 - `90_系统/` contains machine-readable manifests, state, OCR cache, copied source files, and vision queues.
 
 Keep source material out of Markdown pages except in `copy` mode. In `index` mode, link with `file://` URLs so large folders are not duplicated.
@@ -45,7 +46,7 @@ If graph settings are changed, keep the edits conservative:
 Write complete file inventory to `90_系统/完整文件清单.csv`. Include:
 
 - topic
-- top_category (`课程文件`, `工作`, `私人文件`, or `需要确认`)
+- top_category, usually `10_学习文件`, `20_工作文件`, `30_个人资料`, or `需要确认` in questionnaire/custom taxonomy mode
 - subtopic
 - document role
 - classification confidence

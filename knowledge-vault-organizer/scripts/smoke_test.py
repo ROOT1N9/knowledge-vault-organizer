@@ -225,6 +225,136 @@ def read_state_for(vault: Path, knowledge_folder: str) -> dict[str, Any]:
     return json.loads(state.read_text(encoding="utf-8"))
 
 
+def write_hierarchical_taxonomy(root: Path) -> Path:
+    taxonomy = root / "hierarchical_taxonomy.json"
+    taxonomy.write_text(
+        json.dumps(
+            {
+                "top_level": [
+                    {
+                        "name": "10_学习文件",
+                        "children": [
+                            {
+                                "name": "10_FAU课程",
+                                "children": [
+                                    {
+                                        "name": "Robotics Control",
+                                        "description": "FAU Robotics Control 课程资料。",
+                                        "keywords": ["FAU", "Robotics Control", "mobile robot", "kinematics", "Vorlesung"],
+                                        "aliases": ["机器人控制"],
+                                    }
+                                ],
+                            },
+                            {
+                                "name": "20_XUPT本科",
+                                "children": [
+                                    {
+                                        "name": "Mechatronics",
+                                        "description": "XUPT 本科机电相关课程。",
+                                        "keywords": ["XUPT", "Mechatronic", "component", "本科"],
+                                    }
+                                ],
+                            },
+                            {
+                                "name": "30_语言学习",
+                                "children": [
+                                    {
+                                        "name": "日语学习",
+                                        "description": "日语考试、词汇和语法资料。",
+                                        "keywords": ["JLPT", "Japanese", "日语", "vocabulary"],
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "name": "20_工作文件",
+                        "children": [
+                            {
+                                "name": "10_求职简历与作品集",
+                                "keywords": ["Lebenslauf", "CV", "resume", "portfolio", "求职", "简历"],
+                            }
+                        ],
+                    },
+                    {
+                        "name": "30_个人资料",
+                        "children": [
+                            {
+                                "name": "10_行政申请租房证件",
+                                "children": [
+                                    {
+                                        "name": "签证居留与申请办理",
+                                        "keywords": ["Aufenthaltstitel", "visa", "residence permit", "Antrag", "签证", "居留"],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                ],
+                "fallback": {"review_topic": "需要确认"},
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return taxonomy
+
+
+def scenario_hierarchical_taxonomy_outputs_nested_notes(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "hierarchical-taxonomy-outputs-nested-notes")
+    taxonomy = write_hierarchical_taxonomy(temp)
+    write(source / "FAU" / "Robotics" / "Vorlesung mobile robot.txt", "FAU Robotics Control Vorlesung mobile robot kinematics lecture.")
+    write(source / "XUPT" / "本科" / "Mechatronic component.txt", "XUPT Mechatronic component undergraduate 本科 course notes.")
+    write(source / "Language" / "Japanese" / "JLPT N5 vocabulary.txt", "Japanese JLPT N5 vocabulary grammar 日语 词汇.")
+    write(source / "Admin" / "Visa" / "Aufenthalt Antrag.txt", "Aufenthaltstitel visa residence permit Antrag passport insurance 签证 居留.")
+    write(source / "Career" / "CV" / "Lebenslauf portfolio.txt", "Lebenslauf CV resume portfolio robotics internship.")
+    write(source / "Inbox" / "new-unclear-topic.txt", "qzx wubba unrelated weak signal")
+
+    preview = run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Hierarchy",
+        ["--taxonomy-mode", "custom", "--taxonomy-file", str(taxonomy), "--ocr", "off", "--classification-preview"],
+    )
+    assert_contains(preview, "当前分级树", "hierarchical preview tree")
+    assert_contains(preview, "10_学习文件", "hierarchical preview top level")
+    assert_contains(preview, "建议新增类目", "hierarchical preview suggestions")
+
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_Hierarchy",
+        ["--taxonomy-mode", "custom", "--taxonomy-file", str(taxonomy), "--ocr", "off", "--confirmed"],
+    )
+    root = vault / "KVO_Hierarchy"
+    expected_notes = [
+        root / "10_学习文件" / "10_FAU课程" / "Robotics Control.md",
+        root / "10_学习文件" / "20_XUPT本科" / "Mechatronics.md",
+        root / "10_学习文件" / "30_语言学习" / "日语学习.md",
+        root / "20_工作文件" / "10_求职简历与作品集.md",
+        root / "30_个人资料" / "10_行政申请租房证件" / "签证居留与申请办理.md",
+        root / "90_系统" / "user_taxonomy.json",
+    ]
+    for note in expected_notes:
+        if not note.exists():
+            raise AssertionError(f"Expected hierarchical output note: {note}")
+    flat_topics = root / "10_主题"
+    if flat_topics.exists():
+        raise AssertionError(f"Hierarchical taxonomy should not write flat 10_主题 output: {flat_topics}")
+
+    rows = read_manifest_for(vault, "KVO_Hierarchy")
+    if rows["Inbox/new-unclear-topic.txt"]["topic"] != "需要确认":
+        raise AssertionError(f"Unknown taxonomy item should require review, got {rows['Inbox/new-unclear-topic.txt']['topic']}")
+    if rows["FAU/Robotics/Vorlesung mobile robot.txt"]["top_category"] != "10_学习文件":
+        raise AssertionError("FAU course did not keep the user taxonomy top level")
+    if rows["Career/CV/Lebenslauf portfolio.txt"]["top_category"] != "20_工作文件":
+        raise AssertionError("Career file did not keep the user taxonomy top level")
+
+
 def scenario_local_ocr_before_review(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "local-ocr-before-review")
     adapter = write_local_ocr_adapter(temp)
@@ -892,6 +1022,7 @@ def main() -> int:
         if not {"学生/课程学习者", "求职/职业发展"}.intersection(personas):
             raise AssertionError(f"Expected useful personas in profile, got: {personas}")
 
+        scenario_hierarchical_taxonomy_outputs_nested_notes(temp, ingest)
         scenario_local_ocr_before_review(temp, ingest)
         scenario_default_ocr_backend_is_local(temp, ingest)
         scenario_default_local_refreshes_old_vision_cache(temp, ingest)

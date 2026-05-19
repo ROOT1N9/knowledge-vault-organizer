@@ -299,6 +299,30 @@
       ]
     },
     {
+      "id": "hierarchical-taxonomy-outputs-nested-notes",
+      "prompt": "我想先通过问卷固定 10_学习文件、20_工作文件、30_个人资料 这种分级菜单，然后所有文件都按这个菜单整理，不要再生成一堆平铺主题。",
+      "fixture": "hierarchical-taxonomy-outputs-nested-notes",
+      "expected_behavior": [
+        "uses a user-approved hierarchical taxonomy file",
+        "prints the current hierarchy during classification preview",
+        "writes topic notes under 10_学习文件, 20_工作文件, and 30_个人资料",
+        "stores the accepted taxonomy as 90_系统/user_taxonomy.json",
+        "keeps out-of-taxonomy weak items in 需要确认 or suggested new categories"
+      ],
+      "forbidden_behavior": [
+        "writes all topic pages under a flat 10_主题 folder",
+        "creates unapproved top-level categories from weak filenames",
+        "adds suggested new categories to the real vault without user confirmation",
+        "ignores top_level or children fields in the taxonomy JSON"
+      ],
+      "assertions": [
+        "hierarchical custom taxonomy creates nested topic notes",
+        "10_主题 is absent for hierarchical taxonomy output",
+        "unknown weak files have topic 需要确认",
+        "classification preview mentions 当前分级树 and 建议新增类目"
+      ]
+    },
+    {
       "id": "custom-taxonomy-conflict-without-domains",
       "prompt": "我的 taxonomy 只有自定义 top_category，没有 domain；如果一个文件同时强匹配两个不同大类，不要硬分。",
       "fixture": "custom-taxonomy-conflict-without-domains",

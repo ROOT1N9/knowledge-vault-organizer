@@ -363,6 +363,7 @@ class FileItem:
     classification_confidence: float = 0.0
     classification_reason: str = ""
     topic_description: str = ""
+    topic_path: list[str] = field(default_factory=list)
     link: str = ""
     storage_path: str = ""
     text: str = ""
@@ -985,6 +986,9 @@ def print_profile_report(profile: dict[str, Any]) -> None:
 
 
 def normalize_taxonomy(data: Any) -> list[dict[str, Any]]:
+    if isinstance(data, dict) and isinstance(data.get("top_level"), list):
+        return normalize_hierarchical_taxonomy(data["top_level"])
+
     raw_topics: list[Any]
     if isinstance(data, dict) and isinstance(data.get("topics"), list):
         raw_topics = data["topics"]
@@ -1028,6 +1032,68 @@ def normalize_taxonomy(data: Any) -> list[dict[str, Any]]:
                     "domain": str(raw.get("domain", "")) or fallback_domain,
                 }
             )
+    return topics
+
+
+def taxonomy_keywords(raw: dict[str, Any], name: str) -> list[str]:
+    values: list[Any] = [name]
+    for field_name in ["keywords", "aliases"]:
+        field_value = raw.get(field_name, [])
+        if isinstance(field_value, str):
+            values.append(field_value)
+        elif isinstance(field_value, list):
+            values.extend(field_value)
+    return [str(value) for value in values if str(value).strip()]
+
+
+def normalize_hierarchical_taxonomy(nodes: list[Any]) -> list[dict[str, Any]]:
+    topics: list[dict[str, Any]] = []
+
+    def visit(raw: Any, path: list[str], inherited_keywords: list[str]) -> None:
+        if isinstance(raw, str):
+            raw = {"name": raw}
+        if not isinstance(raw, dict) or not raw.get("name"):
+            return
+        name = str(raw["name"])
+        node_keywords = taxonomy_keywords(raw, name)
+        children = raw.get("children", [])
+        if isinstance(children, dict):
+            children = [{"name": child_name, **(value if isinstance(value, dict) else {"keywords": value})} for child_name, value in children.items()]
+        if isinstance(children, list) and children:
+            next_path = [*path, name]
+            next_keywords = [*inherited_keywords, *node_keywords]
+            for child in children:
+                visit(child, next_path, next_keywords)
+            return
+        subtopics = raw.get("subtopics", [])
+        normalized_subtopics: list[dict[str, Any]] = []
+        if isinstance(subtopics, dict):
+            subtopics = [{"name": sub_name, "keywords": value} for sub_name, value in subtopics.items()]
+        if isinstance(subtopics, list):
+            for sub in subtopics:
+                if isinstance(sub, str):
+                    normalized_subtopics.append({"name": sub, "keywords": [sub]})
+                elif isinstance(sub, dict) and sub.get("name"):
+                    sub_keywords = sub.get("keywords", [])
+                    if isinstance(sub_keywords, str):
+                        sub_keywords = [sub_keywords]
+                    normalized_subtopics.append({"name": str(sub["name"]), "keywords": [str(k) for k in sub_keywords]})
+        top_category = str(raw.get("top_category", "")) or (path[0] if path else "")
+        topics.append(
+            {
+                "name": name,
+                "description": str(raw.get("description", "")),
+                "keywords": list(dict.fromkeys([*inherited_keywords, *node_keywords])),
+                "subtopics": normalized_subtopics,
+                "top_category": top_category,
+                "domain": str(raw.get("domain", "")),
+                "hierarchy_path": list(path),
+                "strict_taxonomy": True,
+            }
+        )
+
+    for node in nodes:
+        visit(node, [], [])
     return topics
 
 
@@ -1099,6 +1165,7 @@ def mark_review(item: FileItem, confidence: float, reason: str) -> None:
     item.topic = REVIEW_TOPIC
     item.top_category = REVIEW_TOPIC
     item.topic_description = TOPIC_DESCRIPTIONS[REVIEW_TOPIC]
+    item.topic_path = []
     item.subtopic = "需要人工确认"
     item.classification_confidence = round(confidence, 2)
     item.classification_reason = reason
@@ -1309,6 +1376,7 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     item.topic = best_topic["name"]
     item.top_category = infer_top_category(item, best_topic)
     item.topic_description = best_topic.get("description") or TOPIC_DESCRIPTIONS.get(item.topic, "")
+    item.topic_path = list(best_topic.get("hierarchy_path", []))
     item.subtopic = choose_subtopic(item.topic, role, item.rel, text, taxonomy_topics)
     item.classification_confidence = round(confidence, 2)
     item.classification_reason = f"Matched {item.topic} using: {', '.join(best_hits[:8]) or 'extension/path signal'}."
@@ -1856,6 +1924,19 @@ def build_overview(items: list[FileItem]) -> str:
     return "\n".join(rows)
 
 
+def uses_hierarchical_output(items: list[FileItem]) -> bool:
+    return any(item.topic_path for item in items)
+
+
+def topic_note_path(out: Path, topic: str, items: list[FileItem], hierarchical_output: bool) -> Path:
+    if hierarchical_output:
+        if topic == REVIEW_TOPIC:
+            return out / "00_导航" / f"{slug(REVIEW_TOPIC)}.md"
+        path = list(items[0].topic_path)
+        return out.joinpath(*[slug(part) for part in path], f"{slug(topic)}.md")
+    return out / "10_主题" / f"{slug(topic)}.md"
+
+
 def build_topic(topic: str, items: list[FileItem]) -> str:
     role_counts = Counter(item.document_role or item.kind for item in items)
     keyword_counts = Counter(keyword for item in items for keyword in item.keywords)
@@ -1956,6 +2037,7 @@ def state_record(item: FileItem) -> dict[str, Any]:
         "classification_confidence": item.classification_confidence,
         "classification_reason": item.classification_reason,
         "topic_description": item.topic_description,
+        "topic_path": item.topic_path,
         "folder_topic": item.folder_topic,
         "kind": item.kind,
         "size": item.size,
@@ -1991,6 +2073,17 @@ def write_state(path: Path, source: Path, out: Path, items: list[FileItem], args
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def write_user_taxonomy(out: Path, args: argparse.Namespace, dry: bool) -> None:
+    if dry or not args.taxonomy_file:
+        return
+    source = Path(args.taxonomy_file).expanduser()
+    if not source.exists():
+        return
+    target = out / "90_系统" / "user_taxonomy.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+
 def write_queue(path: Path, queue: list[dict[str, Any]], dry: bool) -> None:
     if dry:
         return
@@ -2017,7 +2110,6 @@ def ensure_out(out: Path, dry: bool) -> None:
     if dry:
         return
     (out / "00_导航").mkdir(parents=True, exist_ok=True)
-    (out / "10_主题").mkdir(parents=True, exist_ok=True)
     (out / "90_系统" / "ocr_cache").mkdir(parents=True, exist_ok=True)
 
 
@@ -2166,6 +2258,42 @@ def print_intake_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def print_hierarchical_taxonomy_tree(taxonomy_topics: list[dict[str, Any]]) -> None:
+    hierarchical = [topic for topic in taxonomy_topics if topic.get("hierarchy_path")]
+    if not hierarchical:
+        return
+    print("当前分级树:")
+    printed: set[tuple[str, ...]] = set()
+    for topic in sorted(hierarchical, key=lambda t: tuple([*t.get("hierarchy_path", []), t["name"]])):
+        path = [str(part) for part in topic.get("hierarchy_path", [])]
+        for idx, part in enumerate(path, start=1):
+            prefix = tuple(path[:idx])
+            if prefix not in printed:
+                print(f"{'  ' * (idx - 1)}- {part}")
+                printed.add(prefix)
+        print(f"{'  ' * len(path)}- {topic['name']}")
+    print("")
+
+
+def print_suggested_new_categories(items: list[FileItem], taxonomy_topics: list[dict[str, Any]]) -> None:
+    if not any(topic.get("strict_taxonomy") for topic in taxonomy_topics):
+        return
+    suggestions = Counter()
+    for item in items:
+        if item.topic == REVIEW_TOPIC:
+            suggestion, _, _, _ = suggested_topic_for_item(item)
+            if suggestion and suggestion != REVIEW_TOPIC:
+                suggestions[suggestion] += 1
+    print("建议新增类目（仅预览，不会自动写入）:")
+    if not suggestions:
+        print("- 无")
+        print("")
+        return
+    for name, count in suggestions.most_common(8):
+        print(f"- {name}: {count} files")
+    print("")
+
+
 def classification_preview_command(args: argparse.Namespace) -> int:
     source = Path(require_arg(args.source, "--source", "--classification-preview")).expanduser().resolve()
     vault = Path(args.vault).expanduser().resolve() if args.vault else source
@@ -2189,6 +2317,7 @@ def classification_preview_command(args: argparse.Namespace) -> int:
     print("")
     print_profile_report(profile)
     print("")
+    print_hierarchical_taxonomy_tree(taxonomy_topics)
     category_counts = Counter(item.top_category for item in items)
     print("Top-level categories:")
     for category in ordered_top_categories(category_counts):
@@ -2209,6 +2338,8 @@ def classification_preview_command(args: argparse.Namespace) -> int:
     if review_count:
         for item in by_topic[REVIEW_TOPIC][:10]:
             print(f"- {item.rel}: {item.classification_reason}")
+    print("")
+    print_suggested_new_categories(items, taxonomy_topics)
     print("")
     print("Next step: ask the user whether these themes are useful. If not, adjust with --taxonomy-file or choose --taxonomy-mode folder/custom before dry-run.")
     return 0
@@ -2264,9 +2395,12 @@ def build(args: argparse.Namespace) -> int:
 
     write_note(out / "00_首页.md", "00_首页", ["knowledge-vault", "home"], build_home(items, stats, queue, args, profile), args.dry_run)
     write_note(out / "00_导航" / "主题总览.md", "主题总览", ["knowledge-vault", "overview"], build_overview(items), args.dry_run)
+    hierarchical_output = uses_hierarchical_output(items)
     for topic, topic_items in sorted(by_topic.items()):
-        write_note(out / "10_主题" / f"{slug(topic)}.md", topic, ["knowledge-vault", slug(topic)], build_topic(topic, sorted(topic_items, key=lambda i: i.rel.lower())), args.dry_run)
+        sorted_topic_items = sorted(topic_items, key=lambda i: i.rel.lower())
+        write_note(topic_note_path(out, topic, sorted_topic_items, hierarchical_output), topic, ["knowledge-vault", slug(topic)], build_topic(topic, sorted_topic_items), args.dry_run)
     write_csv_manifest(out / "90_系统" / "完整文件清单.csv", items, args, args.dry_run)
+    write_user_taxonomy(out, args, args.dry_run)
     write_queue(out / "90_系统" / "vision_ocr_queue.jsonl", queue, args.dry_run)
     write_state(state_path, source, out, items, args, args.dry_run, profile)
 
