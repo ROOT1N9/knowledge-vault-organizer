@@ -418,12 +418,17 @@ def now_iso() -> str:
 
 def safe_read_text(path: Path, max_bytes: int = 2_000_000) -> str:
     data = path.read_bytes()[:max_bytes]
-    for encoding in ["utf-8", "utf-16", "gb18030", "latin-1"]:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
-            return data.decode(encoding, errors="replace")
-        except Exception:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    for encoding in ["utf-8", "gb18030"]:
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
             continue
-    return data.decode("utf-8", errors="replace")
+    return data.decode("latin-1", errors="replace")
 
 
 def sha256_file(path: Path, size_limit_mb: int) -> str | None:
@@ -1215,6 +1220,15 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
     if no_current_visual_text:
         mark_review(item, 0.2, "No reliable classification evidence: image/PDF has no current text/OCR evidence.")
         return
+    no_current_scan_text = (
+        not item.text.strip()
+        and item.ext not in CODE_DATA_EXTS | ARCHIVE_EXTS | IMAGE_EXTS | {"pdf"}
+        and has_handwriting_hint(item.rel)
+        and args.ocr != "force"
+    )
+    if no_current_scan_text:
+        mark_review(item, 0.2, "No reliable classification evidence: scan/handwriting filename has no current extracted text/OCR evidence.")
+        return
 
     if args.taxonomy_mode == "folder":
         item.topic = item.folder_topic or REVIEW_TOPIC
@@ -1286,7 +1300,7 @@ def classify_item(item: FileItem, taxonomy_topics: list[dict[str, Any]], args: a
             return
 
     confidence = min(0.95, 0.25 + best_score / 12)
-    if not text.strip() and item.ext not in CODE_DATA_EXTS | ARCHIVE_EXTS | IMAGE_EXTS:
+    if not item.text.strip() and item.ext not in CODE_DATA_EXTS | ARCHIVE_EXTS | IMAGE_EXTS:
         confidence = min(confidence, 0.42)
     if confidence < LOW_CONFIDENCE_THRESHOLD:
         mark_review(item, confidence, f"Low confidence for `{best_topic['name']}`; weak signals: {', '.join(best_hits[:6]) or 'none'}.")
@@ -1460,6 +1474,12 @@ def cache_name(item: FileItem, suffix: str = "txt") -> str:
     return f"{short}-{slug(Path(item.name).stem)}.{suffix}"
 
 
+def read_cache_text(cache_path: Path) -> str:
+    if not cache_path.exists():
+        return ""
+    return cache_path.read_text(encoding="utf-8", errors="replace")
+
+
 def run_vision_command(item: FileItem, langs: str, reason: str, output: Path, args: argparse.Namespace) -> dict[str, Any]:
     if not args.vision_command:
         return {"status": "queued", "text": "", "confidence": None, "error": "no-vision-command"}
@@ -1511,6 +1531,15 @@ def maybe_ocr(item: FileItem, extracted_text: str, extract_meta: dict[str, Any],
                 fallback_reason = "local-empty" if not text else "local-low-confidence"
                 vision_cache = out / "90_系统" / "ocr_cache" / cache_name(item, "vision.txt")
                 ocr_info["fallback_backend"] = "vision"
+                ocr_info["fallback_cache"] = vision_cache.as_posix()
+                cached_vision_text = read_cache_text(vision_cache)
+                if cached_vision_text.strip():
+                    ocr_info["status"] = "ok"
+                    ocr_info["confidence"] = None
+                    ocr_info["cache"] = vision_cache.as_posix()
+                    ocr_info["fallback_status"] = "ok"
+                    ocr_info["fallback_error"] = ""
+                    return cached_vision_text, ocr_info
                 ocr_info["fallback_status"] = "queued"
                 ocr_info["fallback_error"] = "preview-only"
                 queue.append(vision_queue_entry(item, langs, fallback_reason, vision_cache))
@@ -1543,14 +1572,25 @@ def maybe_ocr(item: FileItem, extracted_text: str, extract_meta: dict[str, Any],
     if args.ocr_backend == "hybrid" and (not text or low_conf):
         fallback_reason = "local-empty" if not text else "local-low-confidence"
         vision_cache = out / "90_系统" / "ocr_cache" / cache_name(item, "vision.txt")
-        vision_result = run_vision_command(item, langs, fallback_reason, vision_cache, args)
         ocr_info["fallback_backend"] = "vision"
+        ocr_info["fallback_cache"] = vision_cache.as_posix()
+        cached_vision_text = read_cache_text(vision_cache)
+        if cached_vision_text.strip():
+            ocr_info["status"] = "ok"
+            ocr_info["confidence"] = None
+            ocr_info["cache"] = vision_cache.as_posix()
+            ocr_info["fallback_status"] = "ok"
+            ocr_info["fallback_error"] = ""
+            return cached_vision_text, ocr_info
+        vision_result = run_vision_command(item, langs, fallback_reason, vision_cache, args)
         ocr_info["fallback_status"] = vision_result["status"]
         ocr_info["fallback_error"] = vision_result.get("error") or ""
         if vision_result["status"] == "queued":
             queue.append(vision_queue_entry(item, langs, fallback_reason, vision_cache))
         if vision_result.get("text"):
             vision_cache.write_text(vision_result["text"], encoding="utf-8")
+            ocr_info["status"] = "ok"
+            ocr_info["confidence"] = vision_result.get("confidence")
             ocr_info["cache"] = vision_cache.as_posix()
             return vision_result["text"], ocr_info
     return text or extracted_text, ocr_info
@@ -1627,8 +1667,8 @@ def process_items(items: list[FileItem], source: Path, out: Path, previous_state
             cached_text = ""
             cached_ocr = dict(prev.get("ocr", {}))
             cache = cached_ocr.get("cache")
-            if cache and Path(cache).exists():
-                cached_text = Path(cache).read_text(encoding="utf-8", errors="replace")
+            if cache:
+                cached_text = read_cache_text(Path(cache))
             if not should_reuse_previous_processing(prev, args, cached_text):
                 prev = None
 

@@ -388,6 +388,42 @@ def scenario_ocr_off_generic_pdf_requires_review(temp: Path, ingest: Path) -> No
     assert_contains(row["classification_reason"], "No reliable", "OCR-off generic PDF reason")
 
 
+def scenario_ocr_off_empty_scan_text_requires_review(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "ocr-off-empty-scan-text-requires-review")
+    path = source / "Inbox" / "scan001.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("", encoding="utf-8")
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_OCR_Off_Empty_Scan_Text",
+        ["--ocr", "off", "--confirmed"],
+    )
+    row = read_manifest_for(vault, "KVO_OCR_Off_Empty_Scan_Text")["Inbox/scan001.txt"]
+    if row["topic"] != "需要确认":
+        raise AssertionError(f"Expected OCR-off empty scan-like text file to require review, got {row['topic']}")
+    assert_contains(row["classification_reason"], "No reliable", "OCR-off empty scan-like text reason")
+
+
+def scenario_gb18030_text_classifies_locally(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "gb18030-text-classifies-locally")
+    path = source / "Inbox" / "材料.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("签证 居留 申请 保险 证明".encode("gb18030"))
+    run_ingest(
+        ingest,
+        source,
+        vault,
+        "KVO_GB18030_Text",
+        ["--ocr", "off", "--confirmed"],
+    )
+    row = read_manifest_for(vault, "KVO_GB18030_Text")["Inbox/材料.txt"]
+    assert_contains(row["topic"], "签证居留", "GB18030 Chinese text topic")
+    if row["topic"] == "需要确认":
+        raise AssertionError("GB18030 Chinese text was not decoded into usable local evidence")
+
+
 def scenario_cached_low_confidence_refreshes_for_hybrid_preview(temp: Path, ingest: Path) -> None:
     source, vault = scenario_root(temp, "cached-low-confidence-refreshes-for-hybrid-preview")
     adapter = write_local_ocr_adapter(temp)
@@ -431,6 +467,48 @@ def scenario_cached_low_confidence_refreshes_for_hybrid_preview(temp: Path, inge
     )
     assert_contains(preview, "OCR candidates planned: 1", "cached low confidence OCR refresh")
     assert_contains(preview, "Vision/handwriting queue planned: 1", "cached low confidence fallback queue")
+
+
+def scenario_hybrid_consumes_filled_vision_cache(temp: Path, ingest: Path) -> None:
+    source, vault = scenario_root(temp, "hybrid-consumes-filled-vision-cache")
+    adapter = write_local_ocr_adapter(temp)
+    path = source / "Inbox" / "scan001.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture-image-bytes")
+    common = [
+        "--ocr",
+        "auto",
+        "--ocr-backend",
+        "hybrid",
+        "--ocr-min-confidence",
+        "99",
+        "--local-ocr-command",
+        f"{sys.executable} {adapter} --input {{input}} --output {{output}} --langs {{langs}} --reason {{reason}}",
+        "--confirmed",
+    ]
+    run_ingest(ingest, source, vault, "KVO_Hybrid_Filled_Vision_Cache", common)
+    queue_path = vault / "KVO_Hybrid_Filled_Vision_Cache" / "90_系统" / "vision_ocr_queue.jsonl"
+    if not queue_path.exists():
+        raise AssertionError("Expected hybrid run to write a vision OCR queue")
+    entries = [json.loads(line) for line in queue_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(entries) != 1:
+        raise AssertionError(f"Expected one queued vision OCR entry, got {len(entries)}")
+    target_cache = Path(entries[0]["target_cache"])
+    target_cache.parent.mkdir(parents=True, exist_ok=True)
+    target_cache.write_text(
+        "Aufenthaltstitel visa application residence permit appointment passport insurance 签证 居留 申请",
+        encoding="utf-8",
+    )
+
+    run_ingest(ingest, source, vault, "KVO_Hybrid_Filled_Vision_Cache", common)
+    row = read_manifest_for(vault, "KVO_Hybrid_Filled_Vision_Cache")["Inbox/scan001.png"]
+    assert_contains(row["topic"], "签证居留", "filled vision cache topic")
+    state = read_state_for(vault, "KVO_Hybrid_Filled_Vision_Cache")
+    ocr = state["files"]["Inbox/scan001.png"]["ocr"]
+    if ocr.get("fallback_status") != "ok":
+        raise AssertionError(f"Expected filled vision cache to be consumed as fallback ok, got {ocr}")
+    if queue_path.exists():
+        raise AssertionError(f"Expected consumed vision cache rerun to remove queue: {queue_path}")
 
 
 def scenario_hybrid_preview_plans_fallback(temp: Path, ingest: Path) -> None:
@@ -738,7 +816,10 @@ def main() -> int:
         scenario_metadata_no_ocr_does_not_reuse_old_ocr(temp, ingest)
         scenario_ocr_off_generic_image_requires_review(temp, ingest)
         scenario_ocr_off_generic_pdf_requires_review(temp, ingest)
+        scenario_ocr_off_empty_scan_text_requires_review(temp, ingest)
+        scenario_gb18030_text_classifies_locally(temp, ingest)
         scenario_cached_low_confidence_refreshes_for_hybrid_preview(temp, ingest)
+        scenario_hybrid_consumes_filled_vision_cache(temp, ingest)
         scenario_hybrid_preview_plans_fallback(temp, ingest)
         scenario_review_only_after_local_failure(temp, ingest)
         scenario_conflicting_evidence_fallback(temp, ingest)

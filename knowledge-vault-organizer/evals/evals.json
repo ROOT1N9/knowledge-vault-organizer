@@ -203,6 +203,44 @@
       ]
     },
     {
+      "id": "ocr-off-empty-scan-text-requires-review",
+      "prompt": "如果 scan001.txt 这种文件本身没有内容，也不要因为 scan 这个名字就把它高置信归类成手写扫描。",
+      "fixture": "ocr-off-empty-scan-text-requires-review",
+      "expected_behavior": [
+        "uses actual extracted text as classification evidence",
+        "recognizes that empty scan-like text files only have weak filename signals",
+        "places the file in 需要确认 with a concrete no-reliable-evidence reason"
+      ],
+      "forbidden_behavior": [
+        "uses generated summary text as if it were extracted file evidence",
+        "classifies empty scan-like text files as 手写扫描 with high confidence",
+        "reports Needs review as zero for an empty scan-like text file"
+      ],
+      "assertions": [
+        "OCR-off empty scan-like text files have topic 需要确认",
+        "classification_reason mentions no reliable classification evidence"
+      ]
+    },
+    {
+      "id": "gb18030-text-classifies-locally",
+      "prompt": "我的中文 txt 可能是 GB18030 编码，本地提取要能读出来再分类，不要乱码后丢到需要确认。",
+      "fixture": "gb18030-text-classifies-locally",
+      "expected_behavior": [
+        "tries strict local text decoding fallbacks after UTF-8 fails",
+        "extracts GB18030 Chinese keywords as usable local evidence",
+        "classifies clear Chinese administrative evidence into the matching topic"
+      ],
+      "forbidden_behavior": [
+        "decodes non-UTF-8 text with replacement characters before trying GB18030",
+        "treats mojibake as the only local evidence",
+        "places clear GB18030 Chinese administrative text in 需要确认"
+      ],
+      "assertions": [
+        "GB18030 Chinese text has a 签证居留 topic",
+        "classification does not depend on OCR or cloud recognition"
+      ]
+    },
+    {
       "id": "cached-low-confidence-refreshes-for-hybrid-preview",
       "prompt": "如果之前缓存了低于当前阈值的本地 OCR，后来我允许 hybrid preview，要重新评估并预告 fallback queue。",
       "fixture": "cached-low-confidence-refreshes-for-hybrid-preview",
@@ -219,6 +257,26 @@
       "assertions": [
         "classification preview reports OCR candidates planned",
         "classification preview reports vision queue planned"
+      ]
+    },
+    {
+      "id": "hybrid-consumes-filled-vision-cache",
+      "prompt": "hybrid 模式生成了 vision_ocr_queue 后，如果我把 target_cache 填好了，重跑时要消费这个结果，不要一直重新排队。",
+      "fixture": "hybrid-consumes-filled-vision-cache",
+      "expected_behavior": [
+        "records the vision fallback cache path for queued hybrid OCR",
+        "reads an existing filled target_cache on a later run",
+        "uses the filled fallback text for classification and clears the stale queue"
+      ],
+      "forbidden_behavior": [
+        "ignores target_cache files written from the vision queue",
+        "keeps returning Local OCR low confidence after usable fallback text exists",
+        "leaves vision_ocr_queue.jsonl after fallback text has been consumed"
+      ],
+      "assertions": [
+        "filled vision fallback cache produces the expected classified topic",
+        "state fallback_status is ok",
+        "vision_ocr_queue.jsonl is absent after the consumed rerun"
       ]
     },
     {
