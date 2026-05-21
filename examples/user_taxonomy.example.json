@@ -1,0 +1,66 @@
+{
+  "top_level": [
+    {
+      "name": "10_学习文件",
+      "description": "课程、语言学习、考试、作业、讲义、教材和学习笔记。",
+      "keywords": ["course", "lecture", "exam", "assignment", "language", "课程", "讲义", "考试", "作业", "语言"],
+      "children": [
+        {
+          "name": "10_FAU课程",
+          "keywords": ["FAU", "Erlangen", "Nuremberg", "Vorlesung", "Klausur", "Übung", "lecture", "exam"]
+        },
+        {
+          "name": "20_XUPT本科",
+          "keywords": ["XUPT", "西安邮电大学", "本科", "课程设计", "毕业设计"]
+        },
+        {
+          "name": "30_语言学习",
+          "keywords": ["German", "Deutsch", "English", "Japanese", "JLPT", "IELTS", "德语", "英语", "日语"]
+        }
+      ]
+    },
+    {
+      "name": "20_工作文件",
+      "description": "研究、工程项目、代码、数据、求职、作品集和职业发展材料。",
+      "keywords": ["project", "research", "code", "dataset", "CV", "resume", "portfolio", "项目", "研究", "代码", "简历"],
+      "children": [
+        {
+          "name": "10_研究项目",
+          "keywords": ["research", "paper", "thesis", "experiment", "dataset", "论文", "研究", "实验", "数据集"]
+        },
+        {
+          "name": "20_代码与数据",
+          "keywords": ["python", "notebook", "matlab", "csv", "json", "script", "代码", "脚本", "数据"]
+        },
+        {
+          "name": "30_求职简历与作品集",
+          "keywords": ["CV", "resume", "Lebenslauf", "cover letter", "portfolio", "internship", "简历", "求职", "作品集"]
+        }
+      ]
+    },
+    {
+      "name": "30_个人资料",
+      "description": "身份、签证、租房、合同、证书、证件照、财务、健康和生活行政材料。",
+      "keywords": ["visa", "passport", "rent", "contract", "certificate", "finance", "health", "签证", "护照", "租房", "合同", "证书"],
+      "children": [
+        {
+          "name": "10_行政申请租房证件",
+          "keywords": ["visa", "Aufenthalt", "passport", "Mietvertrag", "insurance", "签证", "居留", "护照", "租房", "保险"]
+        },
+        {
+          "name": "20_证书学历照片",
+          "keywords": ["certificate", "diploma", "degree", "transcript", "headshot", "毕业证", "学位证", "成绩单", "证件照"]
+        },
+        {
+          "name": "30_财务税务健康",
+          "keywords": ["tax", "invoice", "bank", "receipt", "medical", "health", "税务", "发票", "银行", "医疗", "健康"]
+        }
+      ]
+    },
+    {
+      "name": "需要确认",
+      "description": "本地分析后仍然低置信、冲突、无法读取或涉及敏感判断的材料。",
+      "fallback": true
+    }
+  ]
+}

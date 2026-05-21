@@ -1,0 +1,12 @@
+{
+  "name": "knowledge-vault-organizer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Codex/Claude skill and local importer for building Obsidian knowledge vaults from messy folders.",
+  "scripts": {
+    "smoke": "python3 knowledge-vault-organizer/scripts/smoke_test.py"
+  },
+  "optionalDependencies": {
+    "tesseract.js": "*"
+  }
+}

@@ -1,0 +1,4 @@
+# Optional Python dependencies for richer extraction and OCR support.
+# The core text/metadata workflow uses the Python standard library.
+pypdf
+pdf2image

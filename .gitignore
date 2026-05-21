@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+node_modules/
+npm-debug.log*
+
+# Local generated vault/test artifacts
+*.tmp
+*.bak
+knowledge-vault-organizer-workspace/
+.knowledge-vault-backups/
+vision_ocr_queue.jsonl
